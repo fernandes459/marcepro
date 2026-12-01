@@ -389,6 +389,8 @@ export type Database = {
         Row: {
           address: string | null
           address_number: string | null
+          archived: boolean
+          archived_at: string | null
           budgets_count: number | null
           cep: string | null
           city: string | null
@@ -400,16 +402,22 @@ export type Database = {
           id: string
           name: string
           neighborhood: string | null
+          notes: string | null
           phone: string
+          region: string | null
+          source: string | null
           state: string | null
           total_spent: number | null
           updated_at: string
           user_id: string
+          whatsapp: string | null
         }
         ComputedFields: never
         Insert: {
           address?: string | null
           address_number?: string | null
+          archived?: boolean
+          archived_at?: string | null
           budgets_count?: number | null
           cep?: string | null
           city?: string | null
@@ -421,15 +429,21 @@ export type Database = {
           id?: string
           name: string
           neighborhood?: string | null
+          notes?: string | null
           phone: string
+          region?: string | null
+          source?: string | null
           state?: string | null
           total_spent?: number | null
           updated_at?: string
           user_id: string
+          whatsapp?: string | null
         }
         Update: {
           address?: string | null
           address_number?: string | null
+          archived?: boolean
+          archived_at?: string | null
           budgets_count?: number | null
           cep?: string | null
           city?: string | null
@@ -441,11 +455,15 @@ export type Database = {
           id?: string
           name?: string
           neighborhood?: string | null
+          notes?: string | null
           phone?: string
+          region?: string | null
+          source?: string | null
           state?: string | null
           total_spent?: number | null
           updated_at?: string
           user_id?: string
+          whatsapp?: string | null
         }
         Relationships: []
       }

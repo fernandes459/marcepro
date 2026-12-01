@@ -17,3 +17,6 @@ Limite da verificação: nenhum pagamento real foi registrado para não alterar 
 - [x] Testar persistência, valor e proposta no navegador: orçamento existente e rascunho temporário removido após teste; quatro testes automáticos passaram.
 
 Limites: análises antigas que nunca foram gravadas não podem ser recuperadas; anexos preservam identificação, não os arquivos originais. A geração externa da IA não foi repetida nesta conferência.
+
+# Fase 5 — Dados extras do cliente
+- [x] Adicionar WhatsApp, região, origem, observações e opção de arquivar/reativar no cadastro de clientes, com filtros e exportação Excel.

@@ -1,13 +1,16 @@
 import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Plus, Search, Phone, Mail, MapPin, MoreHorizontal, Share2, Loader2, Trash2, Edit,
+  Plus, Phone, Mail, MapPin, Share2, Loader2, Trash2, Edit,
   Users, TrendingUp, Receipt, FileSpreadsheet, MessageCircle,
+  Archive, ArchiveRestore, Compass, Tag, StickyNote,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
@@ -18,12 +21,14 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { SearchInput } from '@/components/SearchInput';
 import { formatBRL } from '@/lib/format';
+import { LEAD_SOURCES, sourceLabel, whatsappLink } from '@/core/crm';
 
 interface Client {
   id: string;
   name: string;
   email: string | null;
   phone: string;
+  whatsapp: string | null;
   cpf_cnpj: string | null;
   cep: string | null;
   address: string | null;
@@ -32,6 +37,11 @@ interface Client {
   neighborhood: string | null;
   city: string | null;
   state: string | null;
+  region: string | null;
+  source: string | null;
+  notes: string | null;
+  archived: boolean;
+  archived_at: string | null;
   total_spent: number;
   budgets_count: number;
 }
@@ -57,18 +67,20 @@ export default function ClientsPage() {
 
   // Form state
   const emptyForm = {
-    name: '', phone: '', cpf_cnpj: '', email: '', cep: '',
+    name: '', phone: '', whatsapp: '', cpf_cnpj: '', email: '', cep: '',
     address: '', address_number: '', complement: '', neighborhood: '', city: '', state: '',
+    region: '', source: '', notes: '',
   };
   const [form, setForm] = useState(emptyForm);
 
   const openEditDialog = (c: Client) => {
     setEditingId(c.id);
     setForm({
-      name: c.name || '', phone: c.phone || '', cpf_cnpj: c.cpf_cnpj || '',
+      name: c.name || '', phone: c.phone || '', whatsapp: c.whatsapp || '', cpf_cnpj: c.cpf_cnpj || '',
       email: c.email || '', cep: c.cep || '', address: c.address || '',
       address_number: c.address_number || '', complement: c.complement || '',
       neighborhood: c.neighborhood || '', city: c.city || '', state: c.state || '',
+      region: c.region || '', source: c.source || '', notes: c.notes || '',
     });
     setDialogOpen(true);
   };
@@ -103,6 +115,8 @@ export default function ClientsPage() {
 
   const [stateFilter, setStateFilter] = useState<string>('all');
   const [cityFilter, setCityFilter] = useState<string>('all');
+  const [archiveFilter, setArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
+  const [sourceFilter, setSourceFilter] = useState<string>('all');
 
   const stateOptions = useMemo(() => {
     const set = new Set(clients.map(c => (c.state || '').trim().toUpperCase()).filter(Boolean));
@@ -120,21 +134,30 @@ export default function ClientsPage() {
   }, [clients, stateFilter]);
 
   const filtered = clients.filter((c) => {
+    const isArchived = Boolean(c.archived);
+    if (archiveFilter === 'active' && isArchived) return false;
+    if (archiveFilter === 'archived' && !isArchived) return false;
+    const q = search.toLowerCase();
     const matchesSearch =
-      c.name.toLowerCase().includes(search.toLowerCase()) ||
-      (c.email || '').toLowerCase().includes(search.toLowerCase()) ||
+      c.name.toLowerCase().includes(q) ||
+      (c.email || '').toLowerCase().includes(q) ||
       c.phone.includes(search) ||
-      (c.city || '').toLowerCase().includes(search.toLowerCase());
+      (c.whatsapp || '').includes(search) ||
+      (c.city || '').toLowerCase().includes(q) ||
+      (c.region || '').toLowerCase().includes(q) ||
+      (c.notes || '').toLowerCase().includes(q);
     const matchesState = stateFilter === 'all' || (c.state || '').trim().toUpperCase() === stateFilter;
     const matchesCity = cityFilter === 'all' || (c.city || '').trim() === cityFilter;
-    return matchesSearch && matchesState && matchesCity;
+    const matchesSource = sourceFilter === 'all' || (c.source || '') === sourceFilter;
+    return matchesSearch && matchesState && matchesCity && matchesSource;
   });
 
   const kpis = useMemo(() => {
-    const totalRevenue = clients.reduce((s, c) => s + Number(c.total_spent || 0), 0);
-    const totalBudgets = clients.reduce((s, c) => s + Number(c.budgets_count || 0), 0);
+    const activeClients = clients.filter((c) => !c.archived);
+    const totalRevenue = activeClients.reduce((s, c) => s + Number(c.total_spent || 0), 0);
+    const totalBudgets = activeClients.reduce((s, c) => s + Number(c.budgets_count || 0), 0);
     const ticket = totalBudgets > 0 ? totalRevenue / totalBudgets : 0;
-    return { count: clients.length, revenue: totalRevenue, ticket };
+    return { count: activeClients.length, archivedCount: clients.length - activeClients.length, revenue: totalRevenue, ticket };
   }, [clients]);
 
   const exportToExcel = () => {
@@ -142,13 +165,18 @@ export default function ClientsPage() {
     const rows = filtered.map(c => ({
       'Nome': c.name,
       'Telefone': c.phone,
+      'WhatsApp': c.whatsapp || c.phone,
       'Email': c.email || '',
       'CPF/CNPJ': c.cpf_cnpj || '',
+      'Região': c.region || '',
+      'Origem': c.source ? sourceLabel(c.source) : '',
       'CEP': c.cep || '',
       'Endereço': [c.address, c.address_number, c.complement].filter(Boolean).join(', '),
       'Bairro': c.neighborhood || '',
       'Cidade': c.city || '',
       'UF': c.state || '',
+      'Observações': c.notes || '',
+      'Status': c.archived ? 'Arquivado' : 'Ativo',
       'Orçamentos': Number(c.budgets_count || 0),
       'Total Gasto': Number(c.total_spent || 0),
     }));
@@ -160,10 +188,9 @@ export default function ClientsPage() {
   };
 
   const openWhatsAppChat = (client: Client) => {
-    const phone = (client.phone || '').replace(/\D/g, '');
-    if (!phone) { toast.error('Cliente sem telefone'); return; }
-    const intl = phone.startsWith('55') ? phone : `55${phone}`;
-    window.open(`https://wa.me/${intl}`, '_blank');
+    const url = whatsappLink(client.whatsapp || client.phone);
+    if (!url) { toast.error('Cliente sem WhatsApp ou telefone válido'); return; }
+    window.open(url, '_blank');
   };
 
   const lookupCep = async (cep: string) => {
@@ -197,6 +224,7 @@ export default function ClientsPage() {
     const payload = {
       name: form.name,
       phone: form.phone,
+      whatsapp: form.whatsapp.trim() || null,
       cpf_cnpj: form.cpf_cnpj || null,
       email: form.email || null,
       cep: form.cep || null,
@@ -206,6 +234,9 @@ export default function ClientsPage() {
       neighborhood: form.neighborhood || null,
       city: form.city || null,
       state: form.state || null,
+      region: form.region.trim() || null,
+      source: form.source || null,
+      notes: form.notes.trim() || null,
     };
     const { error } = editingId
       ? await supabase.from('clients').update(payload as any).eq('id', editingId)
@@ -224,11 +255,29 @@ export default function ClientsPage() {
   };
 
   const handleDeleteClient = async (id: string) => {
+    if (!window.confirm('Excluir este cliente permanentemente? Se preferir manter o histórico, use a opção Arquivar.')) return;
     const { error } = await supabase.from('clients').delete().eq('id', id);
     if (error) {
       toast.error('Erro ao excluir cliente');
     } else {
       toast.success('Cliente excluído');
+      fetchClients();
+    }
+  };
+
+  const handleToggleArchive = async (client: Client) => {
+    const nextArchived = !client.archived;
+    const { error } = await supabase
+      .from('clients')
+      .update({
+        archived: nextArchived,
+        archived_at: nextArchived ? new Date().toISOString() : null,
+      } as any)
+      .eq('id', client.id);
+    if (error) {
+      toast.error(nextArchived ? 'Erro ao arquivar cliente' : 'Erro ao reativar cliente');
+    } else {
+      toast.success(nextArchived ? 'Cliente arquivado' : 'Cliente reativado');
       fetchClients();
     }
   };
@@ -274,13 +323,37 @@ export default function ClientsPage() {
                   <Input placeholder="(00) 00000-0000" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </div>
                 <div className="space-y-2">
+                  <Label>WhatsApp</Label>
+                  <Input placeholder="Igual ao telefone se vazio" value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
                   <Label>CPF/CNPJ</Label>
                   <Input placeholder="000.000.000-00" value={form.cpf_cnpj} onChange={(e) => setForm({ ...form, cpf_cnpj: e.target.value })} />
                 </div>
+                <div className="space-y-2">
+                  <Label>Email</Label>
+                  <Input type="email" placeholder="email@exemplo.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input type="email" placeholder="email@exemplo.com" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label>Região</Label>
+                  <Input placeholder="Ex: Zona Sul, Alphaville..." value={form.region} onChange={(e) => setForm({ ...form, region: e.target.value })} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Origem</Label>
+                  <Select value={form.source || 'none'} onValueChange={(v) => setForm({ ...form, source: v === 'none' ? '' : v })}>
+                    <SelectTrigger><SelectValue placeholder="Como chegou?" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Não informada</SelectItem>
+                      {LEAD_SOURCES.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
 
               {/* CEP auto-fill */}
@@ -329,6 +402,15 @@ export default function ClientsPage() {
                   <Input placeholder="Bloco, Apto..." value={form.complement} onChange={(e) => setForm({ ...form, complement: e.target.value })} />
                 </div>
               </div>
+              <div className="space-y-2">
+                <Label>Observações</Label>
+                <Textarea
+                  rows={3}
+                  placeholder="Preferências, horários de contato, indicação, detalhes importantes..."
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </div>
 
               <Button type="submit" className="w-full gradient-primary shadow-primary border-0" disabled={saving}>
                 {saving ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : null}
@@ -360,7 +442,22 @@ export default function ClientsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2 items-center">
-        <SearchInput value={search} onChange={setSearch} placeholder="Buscar por nome, telefone, email ou cidade..." className="flex-1 min-w-[220px] max-w-md" />
+        <SearchInput value={search} onChange={setSearch} placeholder="Buscar por nome, telefone, WhatsApp, região ou cidade..." className="flex-1 min-w-[220px] max-w-md" />
+        <Select value={archiveFilter} onValueChange={(v) => setArchiveFilter(v as 'active' | 'archived' | 'all')}>
+          <SelectTrigger className="h-9 w-[145px] rounded-full bg-muted/40 border-border/60"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="active">Ativos ({kpis.count})</SelectItem>
+            <SelectItem value="archived">Arquivados ({kpis.archivedCount})</SelectItem>
+            <SelectItem value="all">Todos ({clients.length})</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={sourceFilter} onValueChange={setSourceFilter}>
+          <SelectTrigger className="h-9 w-[160px] rounded-full bg-muted/40 border-border/60"><SelectValue placeholder="Origem" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Todas origens</SelectItem>
+            {LEAD_SOURCES.map((s) => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
         <Select value={stateFilter} onValueChange={(v) => { setStateFilter(v); setCityFilter('all'); }}>
           <SelectTrigger className="h-9 w-[120px] rounded-full bg-muted/40 border-border/60"><SelectValue placeholder="UF" /></SelectTrigger>
           <SelectContent>
@@ -378,7 +475,9 @@ export default function ClientsPage() {
         <Button variant="outline" size="sm" className="h-9 rounded-full border-border/60 bg-muted/40 gap-1.5" onClick={exportToExcel}>
           <FileSpreadsheet className="h-3.5 w-3.5 text-success" /> Excel
         </Button>
-        {(search || stateFilter !== 'all' || cityFilter !== 'all') && <span className="text-xs text-muted-foreground ml-auto">{filtered.length} resultado(s)</span>}
+        {(search || stateFilter !== 'all' || cityFilter !== 'all' || sourceFilter !== 'all' || archiveFilter !== 'active') && (
+          <span className="text-xs text-muted-foreground ml-auto">{filtered.length} resultado(s)</span>
+        )}
       </div>
 
       {loading ? (
@@ -402,7 +501,10 @@ export default function ClientsPage() {
                         {client.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm truncate">{client.name}</p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className="font-semibold text-sm truncate">{client.name}</p>
+                          {client.archived && <Badge variant="secondary" className="text-[10px] px-1.5 py-0">Arquivado</Badge>}
+                        </div>
                         <p className="text-[11px] text-muted-foreground">{client.cpf_cnpj || '—'}</p>
                       </div>
                     </div>
@@ -413,6 +515,17 @@ export default function ClientsPage() {
                         title="Editar"
                       >
                         <Edit className="h-4 w-4 text-primary/70 hover:text-primary" />
+                      </button>
+                      <button
+                        onClick={() => handleToggleArchive(client)}
+                        className="p-1.5 rounded-md hover:bg-muted transition-colors"
+                        title={client.archived ? 'Reativar cliente' : 'Arquivar cliente'}
+                      >
+                        {client.archived ? (
+                          <ArchiveRestore className="h-4 w-4 text-success" />
+                        ) : (
+                          <Archive className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                        )}
                       </button>
                       <button
                         onClick={() => handleDeleteClient(client.id)}
@@ -428,6 +541,11 @@ export default function ClientsPage() {
                     <div className="flex items-center gap-2">
                       <Phone className="h-3.5 w-3.5 shrink-0 text-primary/70" />
                       <span>{client.phone}</span>
+                      {client.whatsapp && client.whatsapp !== client.phone && (
+                        <span className="inline-flex items-center gap-1 text-success">
+                          <MessageCircle className="h-3 w-3" /> {client.whatsapp}
+                        </span>
+                      )}
                     </div>
                     {client.email && (
                       <div className="flex items-center gap-2">
@@ -439,6 +557,26 @@ export default function ClientsPage() {
                       <div className="flex items-center gap-2">
                         <MapPin className="h-3.5 w-3.5 shrink-0 text-primary/70" />
                         <span className="truncate">{[client.city, client.state].filter(Boolean).join(' - ') || client.address}</span>
+                      </div>
+                    )}
+                    {(client.region || client.source) && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {client.region && (
+                          <span className="inline-flex items-center gap-1 text-[11px]">
+                            <Compass className="h-3 w-3 text-primary/70" /> {client.region}
+                          </span>
+                        )}
+                        {client.source && (
+                          <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0 gap-1">
+                            <Tag className="h-2.5 w-2.5" /> {sourceLabel(client.source)}
+                          </Badge>
+                        )}
+                      </div>
+                    )}
+                    {client.notes && (
+                      <div className="flex items-start gap-1.5 pt-0.5 text-[11px] text-muted-foreground/90">
+                        <StickyNote className="h-3 w-3 shrink-0 mt-0.5 text-primary/70" />
+                        <span className="line-clamp-2">{client.notes}</span>
                       </div>
                     )}
                   </div>

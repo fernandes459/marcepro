@@ -43,6 +43,13 @@
       "when": 1794233700988,
       "tag": "0005_create_project_rooms",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796125956099,
+      "tag": "0006_add_client_extra_fields",
+      "breakpoints": true
     }
   ]
 }

@@ -22,6 +22,7 @@ export interface ClientLite {
   cep: string | null;
   address_number: string | null;
   complement: string | null;
+  archived?: boolean;
 }
 
 interface Props {
@@ -54,17 +55,18 @@ export default function ClientPicker({ clients, selectedId, onSelect, onClientCr
   const selected = useMemo(() => clients.find(c => c.id === selectedId) || null, [clients, selectedId]);
 
   const results = useMemo(() => {
+    const active = clients.filter(c => !c.archived || c.id === selectedId);
     const q = query.trim().toLowerCase();
     const qDigits = onlyDigits(query);
-    if (!q) return clients.slice(0, 8);
-    return clients
+    if (!q) return active.slice(0, 8);
+    return active
       .filter(c => {
         const nameHit = c.name.toLowerCase().includes(q);
         const phoneHit = qDigits.length > 0 && onlyDigits(c.phone || '').includes(qDigits);
         return nameHit || phoneHit;
       })
       .slice(0, 12);
-  }, [clients, query]);
+  }, [clients, query, selectedId]);
 
   // close on outside click
   useEffect(() => {
