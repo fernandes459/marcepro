@@ -81,34 +81,31 @@ function groupByRoom(items: BudgetPdfItem[]) {
   return Array.from(map.entries());
 }
 
+const INTERNAL_ROOM_LABELS = new Set([
+  'geral',
+  'ferragens',
+  'materiais',
+  'insumos',
+  'acessorios',
+  'acessórios',
+]);
+
 /* ===========================================================
    MODO CLIENTE — Estilo Apple, minimalista, muito espaço em branco.
-   Mostra apenas: ambientes + valor por ambiente + total + condições.
+   Mostra ambientes contemplados com valor unificado no total.
    =========================================================== */
 function renderClientPdf(data: BudgetPdfData): string {
   const grouped = groupByRoom(data.items);
-  const unified = readBudgetMeta(data.notes).unifiedProposal === true;
   const deliveryDate = addBusinessDays(new Date(data.createdAt), data.deliveryDays);
   const esc = (s: any) => String(s ?? '').replace(/</g, '&lt;');
 
-  // Valor por ambiente escalado para fechar exatamente com o preço final.
-  const allRooms = grouped.map(([room, list]) => ({
-    room,
-    raw: list.reduce((s, i) => s + i.unit_price * i.quantity, 0),
-  }));
-  // Ignora agrupamentos sem valor (insumos internos) quando existe ambiente valorizado.
-  const withValue = allRooms.filter(r => r.raw > 0);
-  const roomSubtotals = withValue.length ? withValue : allRooms;
-  const rawTotal = roomSubtotals.reduce((s, r) => s + r.raw, 0);
-  const scaled = roomSubtotals.map((r) =>
-    rawTotal <= 0
-      ? { ...r, value: data.finalPrice / Math.max(1, roomSubtotals.length) }
-      : { ...r, value: (r.raw / rawTotal) * data.finalPrice },
-  );
-  const sumScaled = scaled.reduce((s, r) => s + r.value, 0);
-  if (scaled.length > 0) scaled[scaled.length - 1].value += data.finalPrice - sumScaled;
-
-  const ambientes = scaled.map(s => s.room).filter(Boolean);
+  // Filtra grupos internos (Geral, Ferragens, Materiais, etc.) para não expor ao cliente.
+  const realRooms = grouped
+    .map(([room]) => room.trim())
+    .filter((room) => room && !INTERNAL_ROOM_LABELS.has(room.toLowerCase()));
+  const ambientes = realRooms.length
+    ? realRooms
+    : (data.projectName?.trim() ? [data.projectName.trim()] : []);
   const escopoTxt = ambientes.length
     ? `Desenvolvimento e execução ${ambientes.length > 1 ? 'dos projetos' : 'do projeto'} de ${ambientes.join(', ').replace(/, ([^,]*)$/, ' e $1')}, contemplando as etapas descritas nesta proposta, desde o levantamento inicial até a fabricação e instalação dos móveis planejados.`
     : 'Desenvolvimento e execução do projeto de marcenaria planejada, contemplando as etapas descritas nesta proposta, desde o levantamento inicial até a fabricação e instalação.';
@@ -207,13 +204,13 @@ ${(data.clientPdfOptions?.showDescription ?? true) && data.clientDescription
 ${ambientes.length ? `
 <h2>3. Ambientes contemplados</h2>
 <table>
-  <thead><tr><th>Ambiente</th>${unified ? '' : '<th class="num">Investimento</th>'}</tr></thead>
+  <thead><tr><th>Ambiente</th></tr></thead>
   <tbody>
-    ${scaled.map(({ room, value }) => `<tr><td>${esc(room)}</td>${unified ? '' : `<td class="num">${formatBRL(value)}</td>`}</tr>`).join('')}
+    ${ambientes.map((room) => `<tr><td>${esc(room)}</td></tr>`).join('')}
   </tbody>
 </table>` : ''}
 
-${(unified || (data.clientPdfOptions?.showItemsList ?? false)) && data.items.length ? `
+${(data.clientPdfOptions?.showItemsList ?? false) && data.items.length ? `
 <h2>Itens detalhados</h2>
 <table>
   <thead><tr><th>Ambiente</th><th>Item</th><th class="num">Qtd</th></tr></thead>
