@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { formatBRL } from '@/lib/format';
-import { calculateAvailableBalance } from '@/lib/finance-calc';
+import { calculateAvailableBalance, getOpenValue, getPaidValue } from '@/lib/finance-calc';
 
 export type InsightSeverity = 'info' | 'warning' | 'danger' | 'success';
 
@@ -23,6 +23,9 @@ interface Tx {
   status: string;
   is_fixed: boolean;
   client_id: string | null;
+  valor_original?: number | null;
+  valor_recebido?: number | null;
+  saldo_aberto?: number | null;
 }
 
 interface BankAcc { current_balance: number; initial_balance?: number | string | null }
@@ -62,15 +65,15 @@ export function computeFinancialMetrics({ transactions, bankAccounts, pendingWor
   const next30 = daysFromNow(today, 30);
 
   const projectedReceivables = transactions
-    .filter(t => t.type === 'income' && (t.status === 'pending' || t.status === 'overdue'))
+    .filter(t => t.type === 'income' && (t.status === 'pending' || t.status === 'overdue' || t.status === 'parcial'))
     .filter(t => t.due_date && t.due_date <= next30)
-    .reduce((s, t) => s + Number(t.amount || 0), 0);
+    .reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
 
   // Despesas previstas: lançamentos pendentes/vencidos + horas de colaborador ainda não viraram despesa
   const projectedPayablesTx = transactions
-    .filter(t => t.type === 'expense' && (t.status === 'pending' || t.status === 'overdue'))
+    .filter(t => t.type === 'expense' && (t.status === 'pending' || t.status === 'overdue' || t.status === 'parcial'))
     .filter(t => t.due_date && t.due_date <= next30)
-    .reduce((s, t) => s + Number(t.amount || 0), 0);
+    .reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
   const projectedPayables = projectedPayablesTx + Number(pendingWorkLogsTotal || 0);
 
   const projectedBalance = realBalance + projectedReceivables - projectedPayables;
@@ -78,8 +81,8 @@ export function computeFinancialMetrics({ transactions, bankAccounts, pendingWor
   // Burn rate: avg paid expenses last 3 months + custo médio mensal das horas pendentes
   const start3 = monthAgo(today, 3);
   const last3Expenses = transactions
-    .filter(t => t.type === 'expense' && t.status === 'paid' && t.date >= start3 && t.date <= today)
-    .reduce((s, t) => s + Number(t.amount || 0), 0);
+    .filter(t => t.type === 'expense' && (t.status === 'paid' || t.status === 'parcial') && t.date >= start3 && t.date <= today)
+    .reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
   const burnRate = last3Expenses / 3 + Number(pendingWorkLogsTotal || 0) / 3;
   const runwayMonths = burnRate > 0 ? realBalance / burnRate : Infinity;
 
@@ -96,8 +99,8 @@ export function useFinancialInsights({ transactions, bankAccounts, pendingWorkLo
     // Current month
     const monthStart = today.slice(0, 7) + '-01';
     const monthTx = transactions.filter(t => t.date >= monthStart && t.date <= today);
-    const revenue = monthTx.filter(t => t.type === 'income' && t.status === 'paid').reduce((s, t) => s + Number(t.amount), 0);
-    const expensesPaid = monthTx.filter(t => t.type === 'expense' && t.status === 'paid').reduce((s, t) => s + Number(t.amount), 0);
+    const revenue = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
+    const expensesPaid = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
     const fixed = monthTx.filter(t => t.type === 'expense' && t.is_fixed).reduce((s, t) => s + Number(t.amount), 0);
     const profit = revenue - expensesPaid;
     const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
@@ -151,9 +154,9 @@ export function useFinancialInsights({ transactions, bankAccounts, pendingWorkLo
     }
 
     // 5. Overdue accounts
-    const overdue = transactions.filter(t => (t.status === 'overdue' || (t.status === 'pending' && t.due_date && t.due_date < today)));
+    const overdue = transactions.filter(t => (t.status === 'overdue' || ((t.status === 'pending' || t.status === 'parcial') && t.due_date && t.due_date < today)));
     if (overdue.length > 0) {
-      const total = overdue.reduce((s, t) => s + Number(t.amount), 0);
+      const total = overdue.reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
       insights.push({
         id: 'overdue',
         severity: 'danger',
@@ -198,11 +201,11 @@ export function useFinancialInsights({ transactions, bankAccounts, pendingWorkLo
     // 8. Receivables overdue > 30 days
     const oldReceivables = transactions.filter(t =>
       t.type === 'income' &&
-      (t.status === 'pending' || t.status === 'overdue') &&
+      (t.status === 'pending' || t.status === 'overdue' || t.status === 'parcial') &&
       t.due_date && t.due_date < monthAgo(today, 1)
     );
     if (oldReceivables.length > 0) {
-      const total = oldReceivables.reduce((s, t) => s + Number(t.amount), 0);
+      const total = oldReceivables.reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
       insights.push({
         id: 'receivables-old',
         severity: 'warning',

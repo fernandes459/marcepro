@@ -20,11 +20,14 @@ import Decimal from 'decimal.js';
 export interface FinanceTx {
   type: string;            // 'income' | 'expense'
   amount: number | string;
-  status: string;          // 'paid' | 'pending' | 'overdue' | 'cancelled'
+  status: string;          // 'paid' | 'parcial' | 'pending' | 'overdue' | 'cancelled'
   date?: string | null;
   due_date?: string | null;
   paid_date?: string | null;
   bank_account_id?: string | null;
+  valor_original?: number | string | null;
+  valor_recebido?: number | string | null;
+  saldo_aberto?: number | string | null;
 }
 
 export interface FinanceAccount {
@@ -39,19 +42,50 @@ export interface FinanceTransfer {
   amount: number | string;
 }
 
-const PENDING_STATUSES = new Set(['pending', 'overdue']);
+const OPEN_STATUSES = new Set(['pending', 'overdue', 'parcial']);
+
+/** Valor efetivamente recebido/pago (respeita lançamentos parciais). */
+export function getPaidValue(t: FinanceTx): Decimal {
+  if (t.status === 'cancelled') return new Decimal(0);
+  if (t.status === 'paid') {
+    if (t.valor_recebido != null && Number(t.valor_recebido) > 0) {
+      return new Decimal(t.valor_recebido);
+    }
+    return new Decimal(t.amount || 0);
+  }
+  if (t.status === 'parcial') {
+    return Decimal.max(0, new Decimal(t.valor_recebido || 0));
+  }
+  return new Decimal(0);
+}
+
+/** Valor ainda em aberto (respeita saldo_aberto em pagamentos parciais). */
+export function getOpenValue(t: FinanceTx): Decimal {
+  if (t.status === 'cancelled' || t.status === 'paid') return new Decimal(0);
+  if (t.saldo_aberto != null) {
+    return Decimal.max(0, new Decimal(t.saldo_aberto));
+  }
+  if (t.status === 'parcial') {
+    const orig = new Decimal(t.valor_original ?? t.amount ?? 0);
+    return Decimal.max(0, orig.minus(t.valor_recebido || 0));
+  }
+  if (OPEN_STATUSES.has(t.status)) {
+    return Decimal.max(0, new Decimal(t.amount || 0));
+  }
+  return new Decimal(0);
+}
 
 function sumPaid(txs: FinanceTx[], type: 'income' | 'expense'): number {
   return txs
-    .filter((t) => t.type === type && t.status === 'paid')
-    .reduce((acc, t) => acc.plus(new Decimal(t.amount || 0)), new Decimal(0))
+    .filter((t) => t.type === type)
+    .reduce((acc, t) => acc.plus(getPaidValue(t)), new Decimal(0))
     .toNumber();
 }
 
 function sumPending(txs: FinanceTx[], type: 'income' | 'expense'): number {
   return txs
-    .filter((t) => t.type === type && PENDING_STATUSES.has(t.status))
-    .reduce((acc, t) => acc.plus(new Decimal(t.amount || 0)), new Decimal(0))
+    .filter((t) => t.type === type && OPEN_STATUSES.has(t.status))
+    .reduce((acc, t) => acc.plus(getOpenValue(t)), new Decimal(0))
     .toNumber();
 }
 
@@ -77,10 +111,12 @@ export function summarizeFinance(txs: FinanceTx[], todayISO?: string): FinanceSu
   const payable = sumPending(txs, 'expense');
 
   const overdue = txs.filter(
-    (t) => t.status === 'overdue' || (t.status === 'pending' && t.due_date && t.due_date < today),
+    (t) =>
+      t.status === 'overdue' ||
+      ((t.status === 'pending' || t.status === 'parcial') && !!t.due_date && t.due_date < today),
   );
   const overdueAmount = overdue
-    .reduce((acc, t) => acc.plus(new Decimal(t.amount || 0)), new Decimal(0))
+    .reduce((acc, t) => acc.plus(getOpenValue(t)), new Decimal(0))
     .toNumber();
 
   return {
@@ -102,9 +138,9 @@ export function calculateAvailableBalance(txs: FinanceTx[], accounts: FinanceAcc
   );
 
   return txs
-    .filter((t) => t.status === 'paid' && (t.type === 'income' || t.type === 'expense'))
+    .filter((t) => (t.status === 'paid' || t.status === 'parcial') && (t.type === 'income' || t.type === 'expense'))
     .reduce((acc, t) => {
-      const amount = new Decimal(t.amount || 0);
+      const amount = getPaidValue(t);
       return t.type === 'income' ? acc.plus(amount) : acc.minus(amount);
     }, initialBalance)
     .toNumber();
@@ -123,9 +159,9 @@ export function calculateAccountBalances(
   });
 
   txs.forEach((t) => {
-    if (t.status !== 'paid' || !t.bank_account_id || !balances.has(t.bank_account_id)) return;
+    if ((t.status !== 'paid' && t.status !== 'parcial') || !t.bank_account_id || !balances.has(t.bank_account_id)) return;
     const current = balances.get(t.bank_account_id)!;
-    const amount = new Decimal(t.amount || 0);
+    const amount = getPaidValue(t);
     balances.set(t.bank_account_id, t.type === 'income' ? current.plus(amount) : current.minus(amount));
   });
 

@@ -31,7 +31,7 @@ import CollaboratorTab from '@/components/finance/CollaboratorTab';
 import FinancialAdvisor from '@/components/finance/FinancialAdvisor';
 import { useFinancialInsights, computeFinancialMetrics } from '@/hooks/useFinancialInsights';
 import { FinancialCategoryOption, getCategoryLabel, mergeFinancialCategories, isFixedExpense } from '@/lib/financial';
-import { calculateAccountBalances, calculateAvailableBalance, summarizeFinance } from '@/lib/finance-calc';
+import { calculateAccountBalances, calculateAvailableBalance, getOpenValue, getPaidValue, summarizeFinance } from '@/lib/finance-calc';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import CashFlowForecast from '@/components/finance/CashFlowForecast';
 import ProjectProfitability from '@/components/finance/ProjectProfitability';
@@ -49,6 +49,9 @@ interface Transaction {
   payment_method: string | null; recurrence: string; notes: string | null;
   client_id: string | null; budget_id: string | null;
   bank_account_id: string | null; order_number: string | null;
+  valor_original?: number | null;
+  valor_recebido?: number | null;
+  saldo_aberto?: number | null;
 }
 
 interface Client { id: string; name: string; }
@@ -57,7 +60,7 @@ interface BankAccount {
   current_balance: number; color: string; is_main: boolean;
   agency: string | null; account_number: string | null; initial_balance: number;
 }
-interface BankTransfer { from_account_id: string; to_account_id: string; amount: number; }
+interface BankTransfer { from_account_id: string; to_account_id: string; amount: number; date?: string | null; }
 
 type PeriodFilterMode = 'month' | 'year' | 'custom';
 
@@ -85,6 +88,7 @@ function isDateWithinRange(value: string | null | undefined, start: string, end:
 
 const statusConfig: Record<string, { label: string; className: string }> = {
   pending: { label: 'Pendente', className: 'bg-warning/10 text-warning' },
+  parcial: { label: 'Parcial', className: 'bg-info/10 text-info' },
   paid: { label: 'Pago', className: 'bg-success/10 text-success' },
   overdue: { label: 'Vencido', className: 'bg-destructive/10 text-destructive' },
   cancelled: { label: 'Cancelado', className: 'bg-muted text-muted-foreground' },
@@ -145,7 +149,7 @@ export default function FinancePage() {
       supabase.from('financial_transactions').select('*').order('date', { ascending: false }),
       supabase.from('clients').select('id, name').order('name'),
       supabase.from('bank_accounts').select('*').order('is_main', { ascending: false }),
-      supabase.from('bank_transfers').select('from_account_id, to_account_id, amount'),
+      supabase.from('bank_transfers').select('from_account_id, to_account_id, amount, date'),
       supabase.from('budgets').select('id, project_name, code, client_id').order('created_at', { ascending: false }),
       supabase.from('collaborator_work_logs' as any).select('status, total_amount').eq('status', 'pending'),
     ]);
@@ -385,19 +389,20 @@ export default function FinancePage() {
   const summary = useMemo(() => summarizeFinance(periodTransactions, today), [periodTransactions, today]);
   // GLOBAL pending — sempre mostra TODOS os pendentes/vencidos, independente do filtro de período
   const globalPending = useMemo(() => {
-    const all = transactions.filter(t => t.status === 'pending' || t.status === 'overdue');
-    const receivable = all.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
-    const payable = all.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
-    const overdue = all.filter(t => t.status === 'overdue' || (t.status === 'pending' && t.due_date && t.due_date < today));
-    return { receivable, payable, overdueCount: overdue.length, all };
+    const all = transactions.filter(t => t.status === 'pending' || t.status === 'overdue' || t.status === 'parcial');
+    const receivable = all.filter(t => t.type === 'income').reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
+    const payable = all.filter(t => t.type === 'expense').reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
+    const overdue = all.filter(t => t.status === 'overdue' || ((t.status === 'pending' || t.status === 'parcial') && t.due_date && t.due_date < today));
+    const overdueAmount = overdue.reduce((s, t) => s + getOpenValue(t).toNumber(), 0);
+    return { receivable, payable, overdueCount: overdue.length, overdueAmount, all };
   }, [transactions, today]);
   // Saldo trazido de períodos anteriores: saldo inicial das contas + movimentos pagos antes do período.
   // Garante: previousBalance + (Entradas − Saídas do período) = totalBankBalance.
   const previousBalance = useMemo(() => {
     const initial = bankAccounts.reduce((s, a) => s + Number(a.initial_balance || 0), 0);
-    const before = transactions.filter(t => t.status === 'paid' && t.date && t.date < period.start);
-    const inc = before.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
-    const exp = before.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+    const before = transactions.filter(t => (t.status === 'paid' || t.status === 'parcial') && t.date && t.date < period.start);
+    const inc = before.filter(t => t.type === 'income').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
+    const exp = before.filter(t => t.type === 'expense').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
     return initial + inc - exp;
   }, [transactions, bankAccounts, period.start]);
   const totalIncome = summary.income;       // Entradas recebidas no período
@@ -422,16 +427,16 @@ export default function FinancePage() {
 
   // Saldo mês a mês do ano selecionado (mesma regra do saldo anterior: pagos por data)
   const monthlyBalances = useMemo(() => {
-    const paid = transactions.filter(t => t.status === 'paid' && t.date);
+    const paid = transactions.filter(t => (t.status === 'paid' || t.status === 'parcial') && t.date);
     const initial = bankAccounts.reduce((s, a) => s + Number(a.initial_balance || 0), 0);
     const yStart = `${selectedYear}-01-01`;
     let running = initial + paid.filter(t => t.date < yStart)
-      .reduce((s, t) => s + (t.type === 'income' ? 1 : -1) * Number(t.amount || 0), 0);
+      .reduce((s, t) => s + (t.type === 'income' ? 1 : -1) * getPaidValue(t).toNumber(), 0);
     return getMonthOptions().map(({ value, label }) => {
       const { start, end } = getMonthRange(selectedYear, value);
       const inMonth = paid.filter(t => isDateWithinRange(t.date, start, end));
-      const inc = inMonth.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
-      const exp = inMonth.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
+      const inc = inMonth.filter(t => t.type === 'income').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
+      const exp = inMonth.filter(t => t.type === 'expense').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
       const opening = running;
       running = opening + inc - exp;
       return { month: value, label, opening, inc, exp, closing: running };
@@ -444,8 +449,8 @@ export default function FinancePage() {
     for (const acc of bankAccounts) {
       let opening = Number(acc.initial_balance || 0), inc = 0, exp = 0;
       for (const t of transactions) {
-        if (t.status !== 'paid' || (t as any).bank_account_id !== acc.id || !t.date) continue;
-        const v = (t.type === 'income' ? 1 : -1) * Number(t.amount || 0);
+        if ((t.status !== 'paid' && t.status !== 'parcial') || (t as any).bank_account_id !== acc.id || !t.date) continue;
+        const v = (t.type === 'income' ? 1 : -1) * getPaidValue(t).toNumber();
         if (t.date < period.start) opening += v;
         else if (t.date <= period.end) { if (v >= 0) inc += v; else exp -= v; }
       }
@@ -463,7 +468,7 @@ export default function FinancePage() {
   }, [bankAccounts, transactions, bankTransfers, period.start, period.end]);
   const pendingReceivable = globalPending.receivable;
   const pendingPayable = globalPending.payable;
-  const overdueItems = globalPending.all.filter(t => (t.status === 'overdue') || (t.status === 'pending' && t.due_date && t.due_date < today));
+  const overdueItems = globalPending.all.filter(t => (t.status === 'overdue') || ((t.status === 'pending' || t.status === 'parcial') && t.due_date && t.due_date < today));
   const paidIncome = summary.income;
 
   // Projected metrics + insights (executivo)
@@ -485,10 +490,12 @@ export default function FinancePage() {
   const chartData = useMemo(() => {
     const months: Record<string, { month: string; entrada: number; saida: number }> = {};
     periodTransactions.forEach(t => {
+      const paidVal = getPaidValue(t).toNumber();
+      if (paidVal <= 0) return;
       const m = t.date.slice(0, 7);
       if (!months[m]) months[m] = { month: m, entrada: 0, saida: 0 };
-      if (t.type === 'income') months[m].entrada += Number(t.amount);
-      else months[m].saida += Number(t.amount);
+      if (t.type === 'income') months[m].entrada += paidVal;
+      else months[m].saida += paidVal;
     });
     return Object.values(months).sort((a, b) => a.month.localeCompare(b.month)).slice(-6).map(m => ({
       ...m, month: new Date(m.month + '-01').toLocaleDateString('pt-BR', { month: 'short' }),
@@ -774,19 +781,10 @@ export default function FinancePage() {
           </div>
         </motion.div>
 
-        {/* Executive KPIs — Saldo Real, Projetado, Receitas/Despesas Previstas, Burn, Runway */}
+        {/* Indicadores essenciais para Marcenaria (sem jargão de startup, 100% clicáveis) */}
         <motion.div variants={itemVariants}>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
-            <Card className="border-l-4 border-l-primary">
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <Wallet className="h-3 w-3" /> Saldo Real
-                </p>
-                <p className="text-base sm:text-lg font-bold font-display text-primary tabular-nums mt-0.5">{formatBRL(metrics.realBalance)}</p>
-                <p className="text-[10px] text-muted-foreground">caixa disponível agora</p>
-              </CardContent>
-            </Card>
-            <Card className={`border-l-4 ${metrics.projectedBalance >= 0 ? 'border-l-success' : 'border-l-destructive'}`}>
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
+            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${metrics.projectedBalance >= 0 ? 'border-l-success' : 'border-l-destructive'}`} onClick={() => setActiveSection('fluxo')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
                   <Sparkles className="h-3 w-3" /> Saldo Projetado (30d)
@@ -794,54 +792,56 @@ export default function FinancePage() {
                 <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${metrics.projectedBalance >= 0 ? 'text-success' : 'text-destructive'}`}>
                   {formatBRL(metrics.projectedBalance)}
                 </p>
-                <p className="text-[10px] text-muted-foreground">após pendências</p>
+                <p className="text-[10px] text-muted-foreground">caixa + a receber − a pagar (30d)</p>
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-success">
+            <Card className="border-l-4 border-l-success cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('vencer')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <ArrowUpRight className="h-3 w-3" /> Receitas Previstas
+                  <ArrowUpRight className="h-3 w-3" /> A Receber (Em Aberto)
                 </p>
-                <p className="text-base sm:text-lg font-bold font-display text-success tabular-nums mt-0.5">{formatBRL(metrics.projectedReceivables)}</p>
-                <p className="text-[10px] text-muted-foreground">próximos 30 dias</p>
+                <p className="text-base sm:text-lg font-bold font-display text-success tabular-nums mt-0.5">{formatBRL(pendingReceivable)}</p>
+                <p className="text-[10px] text-muted-foreground">próximos 30d: {formatBRL(metrics.projectedReceivables)}</p>
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-destructive">
+            <Card className="border-l-4 border-l-destructive cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('vencer')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <ArrowDownRight className="h-3 w-3" /> Despesas Previstas
+                  <ArrowDownRight className="h-3 w-3" /> A Pagar (Em Aberto)
                 </p>
-                <p className="text-base sm:text-lg font-bold font-display text-destructive tabular-nums mt-0.5">{formatBRL(metrics.projectedPayables)}</p>
-                <p className="text-[10px] text-muted-foreground">próximos 30 dias</p>
+                <p className="text-base sm:text-lg font-bold font-display text-destructive tabular-nums mt-0.5">{formatBRL(pendingPayable + pendingWorkLogsTotal)}</p>
+                <p className="text-[10px] text-muted-foreground">próximos 30d: {formatBRL(metrics.projectedPayables)}</p>
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-warning">
+            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${summary.margin >= 20 ? 'border-l-success' : summary.margin > 0 ? 'border-l-warning' : 'border-l-destructive'}`} onClick={() => setActiveSection('dre')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <TrendingDown className="h-3 w-3" /> Burn Rate
+                  <TrendingUp className="h-3 w-3" /> Margem Líquida
                 </p>
-                <p className="text-base sm:text-lg font-bold font-display text-warning tabular-nums mt-0.5">{formatBRL(metrics.burnRate)}</p>
-                <p className="text-[10px] text-muted-foreground">média/mês — últimos 3 meses</p>
+                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${summary.margin >= 20 ? 'text-success' : summary.margin > 0 ? 'text-warning' : 'text-destructive'}`}>
+                  {summary.margin.toFixed(1)}%
+                </p>
+                <p className="text-[10px] text-muted-foreground">sobre entradas do período</p>
               </CardContent>
             </Card>
-            <Card className={`border-l-4 ${metrics.runwayMonths < 2 ? 'border-l-destructive' : metrics.runwayMonths < 4 ? 'border-l-warning' : 'border-l-success'}`}>
+            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${globalPending.overdueCount > 0 ? 'border-l-destructive' : 'border-l-success'}`} onClick={() => setActiveSection('vencer')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> Fôlego (Runway)
+                  <AlertTriangle className="h-3 w-3" /> Em Atraso
                 </p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${metrics.runwayMonths < 2 ? 'text-destructive' : metrics.runwayMonths < 4 ? 'text-warning' : 'text-success'}`}>
-                  {Number.isFinite(metrics.runwayMonths) ? `${metrics.runwayMonths.toFixed(1)} meses` : '∞'}
+                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${globalPending.overdueCount > 0 ? 'text-destructive' : 'text-success'}`}>
+                  {formatBRL(globalPending.overdueAmount)}
                 </p>
-                <p className="text-[10px] text-muted-foreground">caixa ÷ burn rate</p>
+                <p className="text-[10px] text-muted-foreground">{globalPending.overdueCount} conta(s) vencida(s)</p>
               </CardContent>
             </Card>
-            <Card className="border-l-4 border-l-info col-span-2">
+            <Card className="border-l-4 border-l-info cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('colaboradores')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <Users className="h-3 w-3" /> Horas de colaboradores pendentes
+                  <Users className="h-3 w-3" /> Equipe Pendente
                 </p>
                 <p className="text-base sm:text-lg font-bold font-display text-info tabular-nums mt-0.5">{formatBRL(pendingWorkLogsTotal)}</p>
-                <p className="text-[10px] text-muted-foreground">ainda não viraram despesa</p>
+                <p className="text-[10px] text-muted-foreground">horas ainda não lançadas</p>
               </CardContent>
             </Card>
           </div>
