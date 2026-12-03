@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import {
+  calculateAccountBalances,
+  calculateAvailableBalance,
+  getOpenValue,
+  getPaidValue,
+  summarizeFinance,
+} from './finance-calc';
+
+describe('finance-calc — pagamentos parciais e saldos reais', () => {
+  it('conta apenas valor_recebido nas entradas e saldo_aberto no a receber', () => {
+    const summary = summarizeFinance(
+      [
+        {
+          type: 'income',
+          amount: 5000,
+          valor_original: 5000,
+          valor_recebido: 1500,
+          saldo_aberto: 3500,
+          status: 'parcial',
+          date: '2026-11-10',
+          due_date: '2026-11-05',
+        },
+      ],
+      '2026-11-20',
+    );
+
+    expect(summary.income).toBe(1500);
+    expect(summary.receivable).toBe(3500);
+    expect(summary.overdueCount).toBe(1);
+    expect(summary.overdueAmount).toBe(3500);
+  });
+
+  it('considera pagamentos parciais no saldo disponível e por conta', () => {
+    const txs = [
+      {
+        type: 'income',
+        amount: 2200,
+        valor_original: 2200,
+        valor_recebido: 1230,
+        saldo_aberto: 970,
+        status: 'parcial',
+        bank_account_id: 'acc-1',
+      },
+    ];
+    const accounts = [{ id: 'acc-1', initial_balance: 1000 }];
+
+    expect(calculateAvailableBalance(txs, accounts)).toBe(2230);
+    expect(calculateAccountBalances(txs, accounts)).toEqual({ 'acc-1': 2230 });
+  });
+
+  it('respeita valor_recebido real quando presente e zera cancelados', () => {
+    expect(
+      getPaidValue({ type: 'income', amount: 7922.37, valor_recebido: 3961, status: 'paid' }).toNumber(),
+    ).toBe(3961);
+    expect(
+      getOpenValue({ type: 'income', amount: 1000, status: 'cancelled' }).toNumber(),
+    ).toBe(0);
+  });
+});
