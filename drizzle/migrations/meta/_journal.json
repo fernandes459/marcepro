@@ -50,6 +50,13 @@
       "when": 1796125956099,
       "tag": "0006_add_client_extra_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796511220763,
+      "tag": "0007_sync_paid_transaction_balance",
+      "breakpoints": true
     }
   ]
 }

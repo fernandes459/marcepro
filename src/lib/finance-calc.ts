@@ -48,9 +48,6 @@ const OPEN_STATUSES = new Set(['pending', 'overdue', 'parcial']);
 export function getPaidValue(t: FinanceTx): Decimal {
   if (t.status === 'cancelled') return new Decimal(0);
   if (t.status === 'paid') {
-    if (t.valor_recebido != null && Number(t.valor_recebido) > 0) {
-      return new Decimal(t.valor_recebido);
-    }
     return new Decimal(t.amount || 0);
   }
   if (t.status === 'parcial') {

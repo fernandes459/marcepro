@@ -49,10 +49,10 @@ describe('finance-calc — pagamentos parciais e saldos reais', () => {
     expect(calculateAccountBalances(txs, accounts)).toEqual({ 'acc-1': 2230 });
   });
 
-  it('respeita valor_recebido real quando presente e zera cancelados', () => {
+  it('considera valor cheio quando status é paid e zera cancelados', () => {
     expect(
       getPaidValue({ type: 'income', amount: 7922.37, valor_recebido: 3961, status: 'paid' }).toNumber(),
-    ).toBe(3961);
+    ).toBe(7922.37);
     expect(
       getOpenValue({ type: 'income', amount: 1000, status: 'cancelled' }).toNumber(),
     ).toBe(0);

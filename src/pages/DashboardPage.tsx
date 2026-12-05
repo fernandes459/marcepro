@@ -18,7 +18,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { formatBRL } from '@/lib/format';
-import { summarizeFinance, calculateAvailableBalance } from '@/lib/finance-calc';
+import { summarizeFinance, calculateAvailableBalance, getPaidValue, getOpenValue } from '@/lib/finance-calc';
 import { isFixedExpense } from '@/lib/financial';
 import { isClosed, isRefused } from '@/core/status';
 import ExecutiveAIPanel, { type ExecutiveMetrics } from '@/components/dashboard/ExecutiveAIPanel';
@@ -45,7 +45,20 @@ const eventColors: Record<string, string> = {
   producao: 'text-primary bg-primary/10 border-primary/20',
 };
 
-interface Tx { id: string; type: string; amount: number; date: string; due_date: string | null; status: string; category: string; is_fixed: boolean; }
+interface Tx {
+  id: string;
+  type: string;
+  amount: number;
+  date: string;
+  due_date: string | null;
+  paid_date?: string | null;
+  status: string;
+  category: string;
+  is_fixed: boolean;
+  valor_original?: number | null;
+  valor_recebido?: number | null;
+  saldo_aberto?: number | null;
+}
 interface Budget { id: string; status: string; final_price: number; created_at?: string; client_id?: string | null; clients?: { name: string } | null; }
 interface Task { id: string; stage: string; project_name: string; client_name: string; due_date: string | null; }
 interface ClientRow { id: string; name: string; city: string | null; state: string | null; total_spent: number | null; budgets_count: number | null; }
@@ -101,7 +114,7 @@ export default function DashboardPage() {
   const fetchData = useCallback(async () => {
     if (!user) return;
     const [txRes, budRes, taskRes, settingsRes, clientsRes, banksRes] = await Promise.all([
-      supabase.from('financial_transactions').select('id, type, amount, date, due_date, status, category, is_fixed'),
+      supabase.from('financial_transactions').select('id, type, amount, date, due_date, paid_date, status, category, is_fixed, valor_original, valor_recebido, saldo_aberto'),
       supabase.from('budgets').select('id, status, final_price, created_at, client_id, clients(name)').order('created_at', { ascending: false }),
       supabase.from('production_tasks').select('id, stage, project_name, client_name, due_date'),
       supabase.from('company_settings').select('monthly_goal').maybeSingle(),
@@ -129,6 +142,8 @@ export default function DashboardPage() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'company_settings' }, () => void fetchData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => void fetchData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, () => void fetchData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payment_history' }, () => void fetchData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_transfers' }, () => void fetchData())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [fetchData, user]);
@@ -183,8 +198,8 @@ export default function DashboardPage() {
   const breakEven = useMemo(() => {
     const expenses = filteredTransactions.filter(t => t.type === 'expense' && t.status !== 'cancelled');
     const revenue = filteredTransactions
-      .filter(t => t.type === 'income' && t.status === 'paid')
-      .reduce((s, t) => s + Number(t.amount), 0);
+      .filter(t => t.type === 'income' && (t.status === 'paid' || t.status === 'parcial'))
+      .reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
     const fixed = expenses
       .filter(t => isFixedExpense(t.category, t.is_fixed))
       .reduce((s, t) => s + Number(t.amount), 0);
@@ -238,9 +253,8 @@ export default function DashboardPage() {
     filteredTransactions.forEach((tx) => {
       const key = tx.date;
       if (!byDay[key]) byDay[key] = { date: key, entrada: 0, saida: 0 };
-      const isPaid = tx.status === 'paid';
-      if (!isPaid) return;
-      const amount = Number(tx.amount) || 0;
+      const amount = getPaidValue(tx).toNumber();
+      if (amount <= 0) return;
       if (tx.type === 'income') byDay[key].entrada += amount;
       else byDay[key].saida += amount;
     });
@@ -258,15 +272,15 @@ export default function DashboardPage() {
 
   // ===== Alertas críticos =====
   const overdueReceivables = useMemo(
-    () => filteredTransactions.filter(t => t.type === 'income' && t.status === 'pending' && t.due_date && t.due_date < todayISO),
+    () => filteredTransactions.filter(t => t.type === 'income' && (t.status === 'overdue' || ((t.status === 'pending' || t.status === 'parcial') && t.due_date && t.due_date < todayISO))),
     [filteredTransactions, todayISO]
   );
 
   // ===== Métricas executivas (alimenta IA) =====
   const executiveMetrics = useMemo<ExecutiveMetrics>(() => {
-    const overdueAmount = overdueReceivables.reduce((s, r) => s + Number(r.amount || 0), 0);
+    const overdueAmount = overdueReceivables.reduce((s, r) => s + getOpenValue(r).toNumber(), 0);
     const expenseByCat = new Map<string, number>();
-    filteredTransactions.filter(t => t.type === 'expense').forEach(t => {
+    filteredTransactions.filter(t => t.type === 'expense' && t.status !== 'cancelled').forEach(t => {
       expenseByCat.set(t.category, (expenseByCat.get(t.category) ?? 0) + Number(t.amount || 0));
     });
     const topExpenseCategories = Array.from(expenseByCat.entries())

@@ -144,6 +144,7 @@ export function computeSnapshot(
   let despesasPagas = 0;
 
   for (const t of transactions) {
+    if (t.status === 'cancelled') continue;
     const ref = new Date(
       t.status === 'paid' && t.paid_date ? t.paid_date : t.date,
     );
@@ -157,6 +158,10 @@ export function computeSnapshot(
       } else aReceber += txOpenAmount(t);
     } else if (t.type === 'expense') {
       if (t.status === 'paid') despesasPagas += num(t.amount);
+      else if (t.status === 'parcial') {
+        despesasPagas += num(t.valor_recebido);
+        aPagar += txOpenAmount(t);
+      }
       else aPagar += txOpenAmount(t);
     }
   }

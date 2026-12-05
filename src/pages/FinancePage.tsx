@@ -545,7 +545,7 @@ export default function FinancePage() {
   }, [periodTransactions, clients, budgetsList]);
 
   const dreData = useMemo(() => {
-    const monthTx = periodTransactions;
+    const monthTx = periodTransactions.filter(t => t.status !== 'cancelled');
     const revenue = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
     const expenses = monthTx.filter(t => t.type === 'expense');
     const fixedExp = expenses.filter(t => isFixedExpense(t.category, t.is_fixed)).reduce((s, t) => s + Number(t.amount), 0);
