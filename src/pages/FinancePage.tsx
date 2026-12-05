@@ -425,23 +425,17 @@ export default function FinancePage() {
   );
   const closingBalance = previousBalance + profit;
 
-  // Saldo mês a mês do ano selecionado (mesma regra do saldo anterior: pagos por data)
+  // Resumo mês a mês do ano selecionado (mesma regra do DRE: todos não cancelados no mês)
   const monthlyBalances = useMemo(() => {
-    const paid = transactions.filter(t => (t.status === 'paid' || t.status === 'parcial') && t.date);
-    const initial = bankAccounts.reduce((s, a) => s + Number(a.initial_balance || 0), 0);
-    const yStart = `${selectedYear}-01-01`;
-    let running = initial + paid.filter(t => t.date < yStart)
-      .reduce((s, t) => s + (t.type === 'income' ? 1 : -1) * getPaidValue(t).toNumber(), 0);
+    const valid = transactions.filter(t => t.status !== 'cancelled' && t.date);
     return getMonthOptions().map(({ value, label }) => {
       const { start, end } = getMonthRange(selectedYear, value);
-      const inMonth = paid.filter(t => isDateWithinRange(t.date, start, end));
-      const inc = inMonth.filter(t => t.type === 'income').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
-      const exp = inMonth.filter(t => t.type === 'expense').reduce((s, t) => s + getPaidValue(t).toNumber(), 0);
-      const opening = running;
-      running = opening + inc - exp;
-      return { month: value, label, opening, inc, exp, closing: running };
+      const inMonth = valid.filter(t => isDateWithinRange(t.date, start, end));
+      const inc = inMonth.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+      const exp = inMonth.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
+      return { month: value, label, inc, exp, saldo: inc - exp };
     });
-  }, [transactions, bankAccounts, selectedYear]);
+  }, [transactions, selectedYear]);
 
   // Movimentos por conta dentro do período (transações pagas + transferências)
   const accountPeriodMoves = useMemo(() => {
@@ -642,27 +636,27 @@ export default function FinancePage() {
 
     return (
       <>
-        {/* HERO PREMIUM — Saldo real disponível */}
+        {/* HERO PREMIUM — Saldo do período (igual ao DRE) */}
         <motion.div variants={itemVariants}>
           <Card className="overflow-hidden border-border/60 shadow-soft relative bg-card">
             <div className="pointer-events-none absolute -top-24 -right-16 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
             <CardContent className="p-6 sm:p-8 space-y-6 relative">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1.5">
-                  <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground font-bold">Saldo real disponível</p>
-                  <p className={`text-4xl sm:text-5xl font-bold font-display tracking-tight tabular-nums ${totalBankBalance >= 0 ? 'text-foreground' : 'text-destructive'}`}>
-                    {formatBRL(totalBankBalance)}
+                  <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground font-bold">Saldo do período (DRE)</p>
+                  <p className={`text-4xl sm:text-5xl font-bold font-display tracking-tight tabular-nums ${dreData.profit >= 0 ? 'text-foreground' : 'text-destructive'}`}>
+                    {formatBRL(dreData.profit)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {bankAccounts.length} {bankAccounts.length === 1 ? 'conta ativa' : 'contas ativas'} · saldo inicial + entradas pagas − saídas pagas
+                    {periodLabel} · entradas − saídas do período
                   </p>
                 </div>
                 <button
-                  onClick={() => setActiveSection('contas')}
+                  onClick={() => setActiveSection('dre')}
                   className="rounded-full bg-muted hover:bg-accent transition-colors p-2.5 text-foreground"
-                  title="Ver contas"
+                  title="Ver DRE completo"
                 >
-                  <Wallet className="h-4 w-4" />
+                  <BarChart3 className="h-4 w-4" />
                 </button>
               </div>
 
@@ -672,33 +666,21 @@ export default function FinancePage() {
                   <div className="flex items-center gap-1.5 text-success text-[10px] uppercase tracking-[0.18em] font-bold">
                     <ArrowUpRight className="h-3.5 w-3.5" /> Entradas
                   </div>
-                  <p className="text-lg sm:text-2xl font-bold font-display mt-1.5 text-success tabular-nums">{formatBRL(totalIncome)}</p>
+                  <p className="text-lg sm:text-2xl font-bold font-display mt-1.5 text-success tabular-nums">{formatBRL(dreData.revenue)}</p>
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5 text-destructive text-[10px] uppercase tracking-[0.18em] font-bold">
                     <ArrowDownRight className="h-3.5 w-3.5" /> Saídas
                   </div>
-                  <p className="text-lg sm:text-2xl font-bold font-display mt-1.5 text-destructive tabular-nums">{formatBRL(totalExpense)}</p>
+                  <p className="text-lg sm:text-2xl font-bold font-display mt-1.5 text-destructive tabular-nums">{formatBRL(dreData.totalExp)}</p>
                 </div>
                 <div>
-                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] font-bold" style={{ color: profit >= 0 ? 'hsl(var(--success))' : 'hsl(var(--destructive))' }}>
+                  <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] font-bold" style={{ color: dreData.profit >= 0 ? 'hsl(var(--success))' : 'hsl(var(--destructive))' }}>
                     <DollarSign className="h-3.5 w-3.5" /> Resultado
                   </div>
-                  <p className={`text-lg sm:text-2xl font-bold font-display mt-1.5 tabular-nums ${profit >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(profit)}</p>
+                  <p className={`text-lg sm:text-2xl font-bold font-display mt-1.5 tabular-nums ${dreData.profit >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(dreData.profit)}</p>
                 </div>
               </div>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Saldo do período: início → fim */}
-        <motion.div variants={itemVariants}>
-          <Card className="border-border/60">
-            <CardContent className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Saldo no início</p><p className="text-base sm:text-lg font-bold font-display tabular-nums">{formatBRL(previousBalance)}</p></div>
-              <div><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Resultado do período</p><p className={`text-base sm:text-lg font-bold font-display tabular-nums ${profit >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(profit)}</p></div>
-              <div><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Saldo no fim</p><p className={`text-base sm:text-lg font-bold font-display tabular-nums ${closingBalance >= 0 ? 'text-foreground' : 'text-destructive'}`}>{formatBRL(closingBalance)}</p></div>
-              <div><p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Saldo hoje (contas)</p><p className="text-base sm:text-lg font-bold font-display tabular-nums text-gold">{formatBRL(totalBankBalance)}</p></div>
             </CardContent>
           </Card>
         </motion.div>
@@ -712,7 +694,7 @@ export default function FinancePage() {
             <CardContent className="overflow-x-auto">
               <table className="w-full text-xs tabular-nums">
                 <thead><tr className="text-muted-foreground text-left">
-                  <th className="py-1.5 pr-2">Mês</th><th className="text-right px-2">Início</th><th className="text-right px-2">Entradas</th><th className="text-right px-2">Saídas</th><th className="text-right px-2">Resultado</th><th className="text-right pl-2">Fim</th>
+                  <th className="py-1.5 pr-2">Mês</th><th className="text-right px-2">Entradas</th><th className="text-right px-2">Saídas</th><th className="text-right pl-2">Saldo (DRE)</th>
                 </tr></thead>
                 <tbody>
                   {monthlyBalances.map(m => (
@@ -720,11 +702,9 @@ export default function FinancePage() {
                       onClick={() => { setPeriodMode('month'); setSelectedMonth(m.month); }}
                       className={`border-t border-border/50 cursor-pointer hover:bg-accent/40 ${periodMode === 'month' && selectedMonth === m.month ? 'bg-primary/10 font-semibold' : ''}`}>
                       <td className="py-1.5 pr-2 capitalize">{m.label}</td>
-                      <td className="text-right px-2">{formatBRL(m.opening)}</td>
                       <td className="text-right px-2 text-success">{formatBRL(m.inc)}</td>
                       <td className="text-right px-2 text-destructive">{formatBRL(m.exp)}</td>
-                      <td className={`text-right px-2 ${m.inc - m.exp >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(m.inc - m.exp)}</td>
-                      <td className={`text-right pl-2 font-semibold ${m.closing >= 0 ? '' : 'text-destructive'}`}>{formatBRL(m.closing)}</td>
+                      <td className={`text-right pl-2 font-semibold ${m.saldo >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(m.saldo)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -732,33 +712,6 @@ export default function FinancePage() {
               <p className="text-[10px] text-muted-foreground mt-2">Toque em um mês para filtrar todo o Financeiro por ele.</p>
             </CardContent>
           </Card>
-        </motion.div>
-
-        {/* Banner — Saldo do mês anterior + pendentes globais (sempre visível) */}
-        <motion.div variants={itemVariants}>
-          <div className="grid grid-cols-3 gap-2 sm:gap-3">
-            <Card className="border-l-4 border-l-info">
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Saldo anterior</p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${previousBalance >= 0 ? 'text-info' : 'text-destructive'}`}>{formatBRL(previousBalance)}</p>
-                <p className="text-[10px] text-muted-foreground">veio de períodos passados</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-success cursor-pointer hover:bg-accent/30" onClick={() => setActiveSection('vencer')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">A receber (total)</p>
-                <p className="text-base sm:text-lg font-bold font-display text-success tabular-nums mt-0.5">{formatBRL(globalPending.receivable)}</p>
-                <p className="text-[10px] text-muted-foreground">inclui meses anteriores</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-destructive cursor-pointer hover:bg-accent/30" onClick={() => setActiveSection('vencer')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">A pagar (total)</p>
-                <p className="text-base sm:text-lg font-bold font-display text-destructive tabular-nums mt-0.5">{formatBRL(globalPending.payable)}</p>
-                <p className="text-[10px] text-muted-foreground">inclui meses anteriores</p>
-              </CardContent>
-            </Card>
-          </div>
         </motion.div>
         <motion.div variants={itemVariants}>
           <div className="flex gap-3 overflow-x-auto pb-2 -mx-1 px-1 scrollbar-hide">
@@ -813,13 +766,13 @@ export default function FinancePage() {
                 <p className="text-[10px] text-muted-foreground">próximos 30d: {formatBRL(metrics.projectedPayables)}</p>
               </CardContent>
             </Card>
-            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${summary.margin >= 20 ? 'border-l-success' : summary.margin > 0 ? 'border-l-warning' : 'border-l-destructive'}`} onClick={() => setActiveSection('dre')}>
+            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) >= 20 ? 'border-l-success' : (dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) > 0 ? 'border-l-warning' : 'border-l-destructive'}`} onClick={() => setActiveSection('dre')}>
               <CardContent className="p-3">
                 <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
                   <TrendingUp className="h-3 w-3" /> Margem Líquida
                 </p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${summary.margin >= 20 ? 'text-success' : summary.margin > 0 ? 'text-warning' : 'text-destructive'}`}>
-                  {summary.margin.toFixed(1)}%
+                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) >= 20 ? 'text-success' : (dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) > 0 ? 'text-warning' : 'text-destructive'}`}>
+                  {(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0).toFixed(1)}%
                 </p>
                 <p className="text-[10px] text-muted-foreground">sobre entradas do período</p>
               </CardContent>
