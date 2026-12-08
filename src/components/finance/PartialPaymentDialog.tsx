@@ -33,11 +33,12 @@ interface Props {
   transaction: TxLite | null;
   bankAccounts?: BankAccount[];
   onSaved?: () => void;
+  initialMode?: 'full' | 'custom';
 }
 
 const PAYMENT_METHODS = ['Pix', 'Dinheiro', 'Transferência', 'Cartão de Crédito', 'Cartão de Débito', 'Boleto', 'Cheque'];
 
-export default function PartialPaymentDialog({ open, onOpenChange, transaction, bankAccounts = [], onSaved }: Props) {
+export default function PartialPaymentDialog({ open, onOpenChange, transaction, bankAccounts = [], onSaved, initialMode = 'full' }: Props) {
   const isIncome = transaction?.type === 'income';
   const { can } = usePermissions();
   const submitting = useRef(false);
@@ -57,16 +58,16 @@ export default function PartialPaymentDialog({ open, onOpenChange, transaction, 
 
   useEffect(() => {
     if (open && transaction) {
-      setValor(saldoAtual);
+      setValor(initialMode === 'full' ? saldoAtual : 0);
       setData(new Date().toISOString().slice(0, 10));
       setForma(transaction.payment_method || '');
       setBankId('');
       setNotes('');
-      setQuick('full');
+      setQuick(initialMode);
       request.current = null;
       fetchPaymentHistory(transaction.id).then(setHistory).catch(() => setHistory([]));
     }
-  }, [open, transaction, saldoAtual]);
+  }, [open, transaction, saldoAtual, initialMode]);
 
   function applyQuick(q: 'full' | 'half' | 'custom') {
     setQuick(q);
@@ -136,7 +137,7 @@ export default function PartialPaymentDialog({ open, onOpenChange, transaction, 
         <div className="flex gap-1.5">
           <Button size="sm" variant={quick === 'full' ? 'default' : 'outline'} className="flex-1 h-8 text-xs" onClick={() => applyQuick('full')}>Total</Button>
           <Button size="sm" variant={quick === 'half' ? 'default' : 'outline'} className="flex-1 h-8 text-xs" onClick={() => applyQuick('half')}>50%</Button>
-          <Button size="sm" variant={quick === 'custom' ? 'default' : 'outline'} className="flex-1 h-8 text-xs" onClick={() => applyQuick('custom')}>Outro</Button>
+          <Button size="sm" variant={quick === 'custom' ? 'default' : 'outline'} className="flex-1 h-8 text-xs" onClick={() => applyQuick('custom')}>Parcial</Button>
         </div>
 
         <div className="space-y-3">

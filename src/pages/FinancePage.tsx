@@ -141,6 +141,9 @@ export default function FinancePage() {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [detailTx, setDetailTx] = useState<Transaction | null>(null);
   const [paymentTx, setPaymentTx] = useState<Transaction | null>(null);
+  const [paymentMode, setPaymentMode] = useState<'full' | 'custom'>('full');
+  const [actionTx, setActionTx] = useState<Transaction | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const fetchAll = useCallback(async () => {
     if (!user) return;
@@ -341,6 +344,7 @@ export default function FinancePage() {
 
   function openPayment(tx: Transaction) {
     if (!canEdit) return;
+    setPaymentMode('full');
     setPaymentTx(tx);
   }
 
@@ -1402,8 +1406,8 @@ export default function FinancePage() {
                   return (
                     <li
                       key={tx.id}
-                      onClick={() => setDetailTx(tx)}
-                      className={`flex items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-accent/40 transition-colors cursor-pointer ${isOverdue ? 'bg-destructive/5' : ''}`}
+                      onClick={() => { setConfirmDelete(false); setActionTx(tx); }}
+                      className={`flex flex-wrap sm:flex-nowrap items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-accent/40 transition-colors cursor-pointer ${isOverdue ? 'bg-destructive/5' : ''}`}
                     >
                       <div className={`h-11 w-11 rounded-full flex items-center justify-center shrink-0 ${
                         isOverdue ? 'bg-destructive/10 text-destructive' :
@@ -1412,7 +1416,9 @@ export default function FinancePage() {
                         {isOverdue ? <AlertTriangle className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate">{tx.description}</p>
+                        <Button variant="ghost" className="h-auto max-w-full justify-start p-0 text-left whitespace-normal text-sm font-medium hover:bg-transparent" onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); setActionTx(tx); }}>
+                          {tx.description}
+                        </Button>
                         <p className="text-xs text-muted-foreground truncate">
                           {clientName ? `${clientName} • ` : ''}
                           {tx.due_date ? `Vence ${new Date(tx.due_date + 'T12:00:00').toLocaleDateString('pt-BR')}` : 'Sem vencimento'}
@@ -1425,21 +1431,20 @@ export default function FinancePage() {
                       </div>
                       <div className="text-right shrink-0">
                         <p className={`text-sm font-bold ${isIncome ? 'text-success' : 'text-destructive'}`}>
-                          {isIncome ? '+' : '−'} {formatBRL(Number(tx.amount))}
+                          {isIncome ? '+' : '−'} {formatBRL(getOpenValue(tx).toNumber())}
                         </p>
                         <Badge variant="outline" className={`text-[9px] mt-0.5 ${isIncome ? 'text-success border-success/30' : 'text-destructive border-destructive/30'}`}>
                           {isIncome ? 'Receber' : 'Pagar'}
                         </Badge>
                       </div>
                       <Button
-                        disabled={!canEdit}
                         size="sm"
                         className={`h-8 text-xs rounded-full ml-1 shrink-0 ${
                           isIncome ? 'bg-success hover:bg-success/90 text-success-foreground' : 'bg-destructive hover:bg-destructive/90 text-destructive-foreground'
                         }`}
-                        onClick={(e) => { e.stopPropagation(); markPaid(tx.id); }}
+                        onClick={(e) => { e.stopPropagation(); setConfirmDelete(false); setActionTx(tx); }}
                       >
-                        {isIncome ? 'Receber' : 'Pagar'}
+                        Ações
                       </Button>
                     </li>
                   );
@@ -1851,6 +1856,36 @@ export default function FinancePage() {
       />
 
       {/* Dialogs */}
+      <Dialog open={!!actionTx} onOpenChange={(open) => { if (!open) { setActionTx(null); setConfirmDelete(false); } }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{confirmDelete ? 'Excluir lançamento?' : 'Ações do lançamento'}</DialogTitle>
+          </DialogHeader>
+          {actionTx && (
+            <div className="space-y-4">
+              <p className="text-sm font-medium break-words">{actionTx.description}</p>
+              <p className="text-sm text-muted-foreground">Saldo em aberto: <span className="font-semibold text-foreground">{formatBRL(getOpenValue(actionTx).toNumber())}</span></p>
+              {confirmDelete ? (
+                <>
+                  <p className="text-sm text-muted-foreground">Esta ação remove o lançamento. Lançamentos com histórico de pagamentos não podem ser excluídos.</p>
+                  <div className="flex justify-end gap-2">
+                    <Button variant="outline" onClick={() => setConfirmDelete(false)}>Voltar</Button>
+                    <Button variant="destructive" disabled={!canDelete} onClick={async () => { await deleteTransaction(actionTx.id); setActionTx(null); setConfirmDelete(false); }}>Confirmar exclusão</Button>
+                  </div>
+                </>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Button disabled={!canEdit} onClick={() => { setPaymentMode('full'); setPaymentTx(actionTx); setActionTx(null); }}><CheckCircle2 className="h-4 w-4 mr-2" />Pagamento total</Button>
+                  <Button variant="outline" disabled={!canEdit} onClick={() => { setPaymentMode('custom'); setPaymentTx(actionTx); setActionTx(null); }}><DollarSign className="h-4 w-4 mr-2" />Pagamento parcial</Button>
+                  <Button variant="outline" disabled={!canEdit} onClick={() => { openEditTransaction(actionTx); setActionTx(null); }}><Pencil className="h-4 w-4 mr-2" />Editar</Button>
+                  <Button variant="outline" className="text-destructive" disabled={!canDelete} onClick={() => setConfirmDelete(true)}><Trash2 className="h-4 w-4 mr-2" />Excluir</Button>
+                  <Button variant="ghost" className="sm:col-span-2" onClick={() => { setDetailTx(actionTx); setActionTx(null); }}><Receipt className="h-4 w-4 mr-2" />Ver detalhes e histórico</Button>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <TransactionDialog
         open={dialogOpen && (editingTransaction ? canEdit : canCreate)}
         onOpenChange={(o) => { setDialogOpen(o); if (!o) setEditingTransaction(null); }}
@@ -1879,8 +1914,9 @@ export default function FinancePage() {
 
       <PartialPaymentDialog
         open={!!paymentTx}
-        onOpenChange={(o) => { if (!o) setPaymentTx(null); }}
+        onOpenChange={(o) => { if (!o) { setPaymentTx(null); setPaymentMode('full'); } }}
         transaction={paymentTx as any}
+        initialMode={paymentMode}
         bankAccounts={bankAccountsWithBalance}
         onSaved={fetchAll}
       />
