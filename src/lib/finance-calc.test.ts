@@ -2,10 +2,23 @@ import { describe, expect, it } from 'vitest';
 import {
   calculateAccountBalances,
   calculateAvailableBalance,
+  financeMonthDate,
   getOpenValue,
   getPaidValue,
   summarizeFinance,
 } from './finance-calc';
+
+describe('finance-calc — mês civil do gráfico', () => {
+  it('preserva dezembro de 2026 no fuso brasileiro e na virada do ano', () => {
+    const december = financeMonthDate('2026-12');
+    expect(december.getFullYear()).toBe(2026);
+    expect(december.getMonth()).toBe(11);
+    expect(december.getDate()).toBe(1);
+    const january = financeMonthDate('2027-01');
+    expect(january.getFullYear()).toBe(2027);
+    expect(january.getMonth()).toBe(0);
+  });
+});
 
 describe('finance-calc — pagamentos parciais e saldos reais', () => {
   it('conta apenas valor_recebido nas entradas e saldo_aberto no a receber', () => {

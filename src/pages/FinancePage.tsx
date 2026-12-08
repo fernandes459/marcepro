@@ -31,7 +31,7 @@ import CollaboratorTab from '@/components/finance/CollaboratorTab';
 import FinancialAdvisor from '@/components/finance/FinancialAdvisor';
 import { useFinancialInsights, computeFinancialMetrics } from '@/hooks/useFinancialInsights';
 import { FinancialCategoryOption, getCategoryLabel, mergeFinancialCategories, isFixedExpense } from '@/lib/financial';
-import { calculateAccountBalances, calculateAvailableBalance, getOpenValue, getPaidValue, summarizeFinance } from '@/lib/finance-calc';
+import { calculateAccountBalances, calculateAvailableBalance, financeMonthDate, getOpenValue, getPaidValue, summarizeFinance } from '@/lib/finance-calc';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import CashFlowForecast from '@/components/finance/CashFlowForecast';
 import ProjectProfitability from '@/components/finance/ProjectProfitability';
@@ -492,7 +492,7 @@ export default function FinancePage() {
       else months[m].saida += paidVal;
     });
     return Object.values(months).sort((a, b) => a.month.localeCompare(b.month)).slice(-6).map(m => ({
-      ...m, month: new Date(m.month + '-01').toLocaleDateString('pt-BR', { month: 'short' }),
+      ...m, month: financeMonthDate(m.month).toLocaleDateString('pt-BR', { month: 'short' }),
     }));
   }, [periodTransactions]);
 

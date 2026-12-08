@@ -1,5 +1,11 @@
 import Decimal from 'decimal.js';
 
+/** Interpreta YYYY-MM como mês civil local, sem deslocamento por fuso horário. */
+export function financeMonthDate(monthKey: string): Date {
+  const [year, month] = monthKey.split('-').map(Number);
+  return new Date(year, month - 1, 1, 12);
+}
+
 /**
  * Regras canônicas de finanças do ERP.
  *
