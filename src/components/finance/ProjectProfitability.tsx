@@ -60,13 +60,13 @@ export default function ProjectProfitability() {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">Quanto cada obra fechada rendeu: valor do contrato, quanto já entrou, quanto falta e quanto custou de verdade (despesas e mão de obra lançadas na obra).</p>
+      <p className="text-sm text-muted-foreground">Contratos completos de todos os períodos. Compare o contratado, o recebido e os custos registrados. Resultado contratual não é dinheiro disponível e depende dos custos vinculados à obra.</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { l: 'Contratos', v: tot.c, cl: 'text-primary' },
           { l: 'Recebido', v: tot.r, cl: 'text-success' },
           { l: 'A receber', v: tot.a, cl: 'text-warning' },
-          { l: 'Lucro (real/estimado)', v: tot.c - tot.k, cl: tot.c - tot.k >= 0 ? 'text-success' : 'text-destructive' },
+          { l: 'Resultado contratual', v: tot.c - tot.k, cl: tot.c - tot.k >= 0 ? 'text-success' : 'text-destructive' },
         ].map((k) => (
           <Card key={k.l}><CardContent className="p-4">
             <p className="text-xs text-muted-foreground">{k.l}</p>
@@ -97,13 +97,13 @@ export default function ProjectProfitability() {
                   <span className="text-muted-foreground">Recebido</span><span className="text-right text-success">{formatBRL(r.recebido)}</span>
                   <span className="text-muted-foreground">A receber</span><span className="text-right text-warning">{formatBRL(r.aReceber)}</span>
                   <span className="text-muted-foreground">Custo previsto</span><span className="text-right">{formatBRL(r.custoPrevisto)}</span>
-                  <span className="text-muted-foreground">Custo real</span><span className="text-right text-destructive">{formatBRL(r.custoReal)}</span>
-                  <span className="text-muted-foreground font-semibold">{r.estimado ? 'Lucro estimado' : 'Lucro real'}</span>
+                  <span className="text-muted-foreground">Custo registrado</span><span className="text-right text-destructive">{formatBRL(r.custoReal)}</span>
+                  <span className="text-muted-foreground font-semibold">{r.estimado ? 'Resultado previsto' : 'Resultado contratual'}</span>
                   <span className={`text-right font-bold ${r.lucroReal >= 0 ? 'text-success' : 'text-destructive'}`}>{formatBRL(r.lucroReal)} ({r.margemReal.toFixed(1)}%)</span>
                 </div>
                 {r.estimado && <p className="text-xs text-muted-foreground">Nenhum custo lançado nesta obra ainda — lucro calculado pelo custo previsto.</p>}
                 {r.custoReal > r.custoPrevisto && r.custoPrevisto > 0 && (
-                  <p className="text-xs text-destructive">Custo real passou do previsto em {formatBRL(r.custoReal - r.custoPrevisto)}.</p>
+                  <p className="text-xs text-destructive">Custo registrado passou do previsto em {formatBRL(r.custoReal - r.custoPrevisto)}.</p>
                 )}
               </CardContent></Card>
             );

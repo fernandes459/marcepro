@@ -105,7 +105,16 @@ type Section = 'home' | 'fluxo' | 'obras' | 'lancamentos' | 'dre' | 'despesas' |
 
 export default function FinancePage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const accountsView = searchParams.get('contasView') === 'historico' ? 'historico' : 'aberto';
+  const accountsView = ['historico', 'marcos'].includes(searchParams.get('contasView') || '') ? searchParams.get('contasView')! : 'aberto';
+  const openType = searchParams.get('contasTipo') || 'all';
+  const openStatus = searchParams.get('contasStatus') || 'all';
+  const openSearch = searchParams.get('contasBusca') || '';
+  const worksView = searchParams.get('obrasView') === 'cliente' ? 'cliente' : 'obra';
+  const updateView = (key: string, value: string) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (value) next.set(key, value); else next.delete(key);
+    return next;
+  });
   const tour = useFinanceTour();
   const { user } = useAuth();
   const { company } = useCurrentCompany();
@@ -128,7 +137,23 @@ export default function FinancePage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [bankDialogOpen, setBankDialogOpen] = useState(false);
   const [transferDialogOpen, setTransferDialogOpen] = useState(false);
-  const [activeSection, setActiveSection] = useState<Section>('home');
+  const requestedSection = searchParams.get('area') as Section;
+  const activeSection: Section = ['home', 'fluxo', 'obras', 'lancamentos', 'dre', 'despesas', 'vencer', 'recebidos', 'relatorio', 'contas', 'marcos', 'colaboradores'].includes(requestedSection)
+    ? requestedSection : searchParams.has('contasView') ? 'vencer' : 'home';
+  const setActiveSection = (section: Section) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    if (section === 'marcos') { next.set('area', 'vencer'); next.set('contasView', 'marcos'); }
+    else if (section === 'relatorio') { next.set('area', 'obras'); next.set('obrasView', 'cliente'); }
+    else { next.set('area', section); }
+    return next;
+  });
+  const openAccounts = (type = 'all', status = 'all') => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set('area', 'vencer'); next.set('contasView', 'aberto');
+    next.set('contasTipo', type); next.set('contasStatus', status);
+    next.delete('contasBusca');
+    return next;
+  });
   const [filterType, setFilterType] = useState<string>('all');
   const [filterClient, setFilterClient] = useState<string>('all');
   const [search, setSearch] = useState('');
@@ -583,18 +608,6 @@ export default function FinancePage() {
     });
   }, [period.end, period.start, periodMode, selectedMonth, selectedYear]);
 
-  // Mini cards config
-  const miniCards = [
-    { id: 'lancamentos' as Section, title: 'Lançamentos', icon: Receipt, value: String(periodTransactions.length), sub: 'registros', color: 'text-primary' },
-    { id: 'dre' as Section, title: 'DRE', icon: BarChart3, value: formatBRL(dreData.profit), sub: 'resultado do período', color: dreData.profit >= 0 ? 'text-success' : 'text-destructive' },
-    { id: 'despesas' as Section, title: 'Despesas', icon: PieChartIcon, value: formatBRL(dreData.totalExp), sub: `${formatBRL(dreData.fixedExp)} fixas`, color: 'text-destructive' },
-    { id: 'vencer' as Section, title: 'A Vencer', icon: Clock, value: String(globalPending.all.length), sub: formatBRL(pendingPayable + pendingReceivable), color: 'text-warning' },
-    { id: 'recebidos' as Section, title: 'Recebidos', icon: CheckCircle2, value: formatBRL(paidIncome), sub: 'total recebido', color: 'text-success' },
-    { id: 'relatorio' as Section, title: 'Relatório', icon: FileBarChart, value: String(clientProfitData.length), sub: 'clientes', color: 'text-info' },
-    { id: 'contas' as Section, title: 'Contas', icon: Building2, value: formatBRL(totalBankBalance), sub: `${bankAccounts.length} conta(s)`, color: 'text-primary' },
-    { id: 'marcos' as Section, title: 'Marcos', icon: Milestone, value: '—', sub: 'recebimentos', color: 'text-accent' },
-    { id: 'colaboradores' as Section, title: 'Colaboradores', icon: Users, value: formatBRL(pendingWorkLogsTotal), sub: 'horas a pagar', color: 'text-info' },
-  ];
   function renderSection() {
     switch (activeSection) {
       case 'lancamentos': return renderLancamentos();
@@ -606,11 +619,13 @@ export default function FinancePage() {
           next.set('contasView', value);
           return next;
         })} className="space-y-4">
-          <TabsList className="grid h-auto w-full grid-cols-2 sm:w-auto sm:inline-flex" aria-label="Contas e recebimentos">
+          <TabsList className="grid h-auto w-full grid-cols-3 sm:w-auto sm:inline-flex" aria-label="Contas e recebimentos">
             <TabsTrigger value="aberto" className="whitespace-normal">Contas em aberto</TabsTrigger>
             <TabsTrigger value="historico" className="whitespace-normal">Histórico e recibos</TabsTrigger>
+            <TabsTrigger value="marcos" className="whitespace-normal">Parcelas de obra</TabsTrigger>
           </TabsList>
           <TabsContent value="aberto">{renderAVencer()}</TabsContent>
+          <TabsContent value="marcos"><MilestoneReceivables /></TabsContent>
           <TabsContent value="historico" className="space-y-4">
             <p className="text-sm text-muted-foreground">Consulte os pagamentos por orçamento e gere os recibos para seus clientes. Este histórico reúne todos os períodos.</p>
             <BudgetReceiptsHistory />
@@ -622,7 +637,13 @@ export default function FinancePage() {
       case 'contas': return renderContas();
       case 'marcos': return <MilestoneReceivables />;
       case 'fluxo': return <CashFlowForecast transactions={transactions as any} startingBalance={totalBankBalance} />;
-      case 'obras': return <ProjectProfitability />;
+      case 'obras': return (
+        <Tabs value={worksView} onValueChange={value => updateView('obrasView', value)} className="space-y-4">
+          <TabsList aria-label="Resultado das obras"><TabsTrigger value="obra">Por obra</TabsTrigger><TabsTrigger value="cliente">Por cliente</TabsTrigger></TabsList>
+          <TabsContent value="obra"><ProjectProfitability /></TabsContent>
+          <TabsContent value="cliente">{renderRelatorio()}</TabsContent>
+        </Tabs>
+      );
       case 'colaboradores':
         return (
           <CollaboratorTab
@@ -645,12 +666,12 @@ export default function FinancePage() {
     const quickActions: { id: Section | 'new'; label: string; icon: typeof Plus; onClick: () => void }[] = [
       { id: 'new', label: 'Lançar', icon: Plus, onClick: () => setDialogOpen(true) },
       { id: 'contas', label: 'Contas', icon: Building2, onClick: () => setActiveSection('contas') },
-      { id: 'vencer', label: 'A Vencer', icon: Clock, onClick: () => setActiveSection('vencer') },
+      { id: 'vencer', label: 'Receber / Pagar', icon: Clock, onClick: () => openAccounts() },
       { id: 'recebidos', label: 'Recebidos', icon: CheckCircle2, onClick: () => setActiveSection('recebidos') },
       { id: 'dre', label: 'DRE', icon: BarChart3, onClick: () => setActiveSection('dre') },
       { id: 'despesas', label: 'Despesas', icon: PieChartIcon, onClick: () => setActiveSection('despesas') },
-      { id: 'relatorio', label: 'Relatório', icon: FileBarChart, onClick: () => setActiveSection('relatorio') },
-      { id: 'marcos', label: 'Marcos', icon: Milestone, onClick: () => setActiveSection('marcos') },
+      { id: 'obras', label: 'Lucro por Obra', icon: FileBarChart, onClick: () => setActiveSection('obras') },
+
       { id: 'colaboradores', label: 'Colaboradores', icon: Users, onClick: () => setActiveSection('colaboradores') },
       { id: 'lancamentos', label: 'Histórico', icon: Receipt, onClick: () => setActiveSection('lancamentos') },
     ];
@@ -664,18 +685,18 @@ export default function FinancePage() {
             <CardContent className="p-6 sm:p-8 space-y-6 relative">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1.5">
-                  <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground font-bold">Saldo do período (DRE)</p>
+                  <p className="text-[11px] uppercase tracking-[0.22em] text-muted-foreground font-bold">Resultado do período (DRE)</p>
                   <p className={`text-4xl sm:text-5xl font-bold font-display tracking-tight tabular-nums ${dreData.profit >= 0 ? 'text-foreground' : 'text-destructive'}`}>
                     {formatBRL(dreData.profit)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {periodLabel} · entradas − saídas do período
+                    {periodLabel} · mesmo resultado do DRE, não é saldo bancário
                   </p>
                 </div>
                 <button
                   onClick={() => setActiveSection('dre')}
                   className="rounded-full bg-muted hover:bg-accent transition-colors p-2.5 text-foreground"
-                  title="Ver DRE completo"
+                  title="Ver DRE completo" aria-label="Ver DRE completo"
                 >
                   <BarChart3 className="h-4 w-4" />
                 </button>
@@ -755,70 +776,22 @@ export default function FinancePage() {
           </div>
         </motion.div>
 
-        {/* Indicadores essenciais para Marcenaria (sem jargão de startup, 100% clicáveis) */}
         <motion.div variants={itemVariants}>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-3">
-            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${metrics.projectedBalance >= 0 ? 'border-l-success' : 'border-l-destructive'}`} onClick={() => setActiveSection('fluxo')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <Sparkles className="h-3 w-3" /> Saldo Projetado (30d)
-                </p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${metrics.projectedBalance >= 0 ? 'text-success' : 'text-destructive'}`}>
-                  {formatBRL(metrics.projectedBalance)}
-                </p>
-                <p className="text-[10px] text-muted-foreground">caixa + a receber − a pagar (30d)</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-success cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('vencer')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <ArrowUpRight className="h-3 w-3" /> A Receber (Em Aberto)
-                </p>
-                <p className="text-base sm:text-lg font-bold font-display text-success tabular-nums mt-0.5">{formatBRL(pendingReceivable)}</p>
-                <p className="text-[10px] text-muted-foreground">próximos 30d: {formatBRL(metrics.projectedReceivables)}</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-destructive cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('vencer')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <ArrowDownRight className="h-3 w-3" /> A Pagar (Em Aberto)
-                </p>
-                <p className="text-base sm:text-lg font-bold font-display text-destructive tabular-nums mt-0.5">{formatBRL(pendingPayable + pendingWorkLogsTotal)}</p>
-                <p className="text-[10px] text-muted-foreground">próximos 30d: {formatBRL(metrics.projectedPayables)}</p>
-              </CardContent>
-            </Card>
-            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) >= 20 ? 'border-l-success' : (dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) > 0 ? 'border-l-warning' : 'border-l-destructive'}`} onClick={() => setActiveSection('dre')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <TrendingUp className="h-3 w-3" /> Margem Líquida
-                </p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) >= 20 ? 'text-success' : (dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0) > 0 ? 'text-warning' : 'text-destructive'}`}>
-                  {(dreData.revenue > 0 ? (dreData.profit / dreData.revenue) * 100 : 0).toFixed(1)}%
-                </p>
-                <p className="text-[10px] text-muted-foreground">sobre entradas do período</p>
-              </CardContent>
-            </Card>
-            <Card className={`border-l-4 cursor-pointer hover:bg-accent/20 transition-colors ${globalPending.overdueCount > 0 ? 'border-l-destructive' : 'border-l-success'}`} onClick={() => setActiveSection('vencer')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <AlertTriangle className="h-3 w-3" /> Em Atraso
-                </p>
-                <p className={`text-base sm:text-lg font-bold font-display tabular-nums mt-0.5 ${globalPending.overdueCount > 0 ? 'text-destructive' : 'text-success'}`}>
-                  {formatBRL(globalPending.overdueAmount)}
-                </p>
-                <p className="text-[10px] text-muted-foreground">{globalPending.overdueCount} conta(s) vencida(s)</p>
-              </CardContent>
-            </Card>
-            <Card className="border-l-4 border-l-info cursor-pointer hover:bg-accent/20 transition-colors" onClick={() => setActiveSection('colaboradores')}>
-              <CardContent className="p-3">
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold flex items-center gap-1">
-                  <Users className="h-3 w-3" /> Equipe Pendente
-                </p>
-                <p className="text-base sm:text-lg font-bold font-display text-info tabular-nums mt-0.5">{formatBRL(pendingWorkLogsTotal)}</p>
-                <p className="text-[10px] text-muted-foreground">horas ainda não lançadas</p>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            {[
+              { title: 'Recebido no período', value: summary.income, hint: 'Somente valores pagos, incluindo parciais', color: 'text-success', action: () => { setFilterType('income'); setActiveSection('recebidos'); } },
+              { title: 'Pago no período', value: summary.expense, hint: 'Somente saídas pagas, incluindo parciais', color: 'text-destructive', action: () => { setFilterType('expense'); setActiveSection('lancamentos'); } },
+              { title: 'A receber em aberto', value: pendingReceivable, hint: 'Saldo restante · todos os períodos', color: 'text-success', action: () => openAccounts('income') },
+              { title: 'A pagar em aberto', value: pendingPayable, hint: 'Saldo restante · equipe não lançada fica em Colaboradores', color: 'text-destructive', action: () => openAccounts('expense') },
+            ].map(item => (
+              <button key={item.title} onClick={item.action} className="text-left rounded-xl border bg-card p-4 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <p className="text-xs font-medium text-muted-foreground">{item.title}</p>
+                <p className={`text-lg sm:text-xl font-bold tabular-nums mt-2 break-words ${item.color}`}>{formatBRL(item.value)}</p>
+                <p className="text-[11px] text-muted-foreground mt-1">{item.hint}</p>
+              </button>
+            ))}
           </div>
+          <p className="text-xs text-muted-foreground mt-3">Resultado considera os lançamentos do DRE. Recebido e pago mostram movimentações efetivas; valores em aberto ainda não entraram ou saíram.</p>
         </motion.div>
 
         {/* Advisor — Sugestões e críticas */}
@@ -1122,8 +1095,8 @@ export default function FinancePage() {
                         {statusConfig[tx.status]?.label ?? tx.status}
                       </span>
                     </div>
-                    <div className="flex items-center gap-0.5 ml-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {(tx.status === 'pending' || tx.status === 'overdue') && (
+                    <div className="flex items-center gap-0.5 ml-1">
+                      {(tx.status === 'pending' || tx.status === 'overdue' || tx.status === 'parcial') && (
                         <Button disabled={!canEdit} size="sm" variant="ghost" className="h-8 text-xs rounded-full" onClick={() => markPaid(tx.id)}>
                           {isIncome ? 'Receber' : 'Pagar'}
                         </Button>
@@ -1131,7 +1104,7 @@ export default function FinancePage() {
                       <Button disabled={!canEdit} size="icon" variant="ghost" className="h-8 w-8 rounded-full" onClick={() => openEditTransaction(tx)} title="Editar">
                         <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
-                      <Button disabled={!canEdit} size="icon" variant="ghost" className="h-8 w-8 rounded-full" onClick={() => deleteTransaction(tx.id)} title="Excluir">
+                      <Button disabled={!canEdit} size="icon" variant="ghost" className="h-8 w-8 rounded-full" onClick={() => { setConfirmDelete(false); setActionTx(tx); }} title="Ações do lançamento">
                         <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
                     </div>
@@ -1240,8 +1213,8 @@ export default function FinancePage() {
       list.forEach(t => {
         const key = t.category;
         if (!map[key]) map[key] = { paid: 0, pending: 0, count: 0 };
-        const amt = Number(t.amount);
-        if (t.status === 'paid') map[key].paid += amt; else map[key].pending += amt;
+        map[key].paid += getPaidValue(t).toNumber();
+        map[key].pending += getOpenValue(t).toNumber();
         map[key].count += 1;
       });
       return Object.entries(map)
@@ -1367,22 +1340,39 @@ export default function FinancePage() {
 
 
   function renderAVencer() {
-    // SEMPRE global (todos os pendentes/vencidos, mesmo de meses anteriores)
-    const upcoming = globalPending.all
-      .slice()
-      .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
-    const totalPendente = upcoming.reduce((s, t) => s + Number(t.amount), 0);
-    const totalReceber = upcoming.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
-    const totalPagar = upcoming.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
+    const upcoming = globalPending.all.filter(tx => {
+      if (getOpenValue(tx).isZero()) return false;
+      if (openType !== 'all' && tx.type !== openType) return false;
+      const overdue = tx.status === 'overdue' || (!!tx.due_date && tx.due_date < today);
+      if (openStatus === 'overdue' && !overdue) return false;
+      if (openStatus === 'parcial' && tx.status !== 'parcial') return false;
+      if (openStatus === 'period' && !isDateWithinRange(tx.due_date, period.start, period.end)) return false;
+      const client = clients.find(c => c.id === tx.client_id)?.name || '';
+      return `${tx.description} ${client}`.toLowerCase().includes(openSearch.toLowerCase());
+    }).sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'));
+    const openSummary = summarizeFinance(upcoming, today);
+    const totalReceber = openSummary.receivable;
+    const totalPagar = openSummary.payable;
 
     return (
       <div className="space-y-4">
+        <p className="text-sm text-muted-foreground">Valores em aberto mostram apenas o que falta receber ou pagar. Por padrão, todos os vencimentos são exibidos, independentemente do mês acima.</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="space-y-1"><Label htmlFor="open-type">Tipo de conta</Label>
+            <Select value={openType} onValueChange={value => updateView('contasTipo', value)}><SelectTrigger id="open-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Receber e pagar</SelectItem><SelectItem value="income">A receber</SelectItem><SelectItem value="expense">A pagar</SelectItem></SelectContent></Select>
+          </div>
+          <div className="space-y-1"><Label htmlFor="open-status">Vencimentos</Label>
+            <Select value={openStatus} onValueChange={value => updateView('contasStatus', value)}><SelectTrigger id="open-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Todos em aberto</SelectItem><SelectItem value="overdue">Em atraso</SelectItem><SelectItem value="parcial">Pagamentos parciais</SelectItem><SelectItem value="period">Vencem no período selecionado</SelectItem></SelectContent></Select>
+          </div>
+          <div className="space-y-1"><Label htmlFor="open-search">Buscar conta ou cliente</Label><Input id="open-search" value={openSearch} onChange={e => updateView('contasBusca', e.target.value)} placeholder="Nome, orçamento ou descrição" /></div>
+        </div>
         {/* Resumo */}
         <div className="grid gap-3 sm:grid-cols-3">
           <Card className="border-l-4 border-l-warning">
             <CardContent className="p-4">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Total pendente</p>
-              <p className="text-xl font-bold font-display mt-1">{formatBRL(totalPendente)}</p>
+              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Em atraso</p>
+              <p className="text-xl font-bold font-display mt-1 text-destructive">{formatBRL(openSummary.overdueAmount)}</p>
+              <p className="text-xs text-muted-foreground">{openSummary.overdueCount} conta(s) na seleção</p>
             </CardContent>
           </Card>
           <Card className="border-l-4 border-l-success">
@@ -1402,14 +1392,14 @@ export default function FinancePage() {
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-display flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-warning" /> Próximos vencimentos
+              <AlertTriangle className="h-4 w-4 text-warning" /> Contas em aberto · {upcoming.length} registro(s)
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">
             {upcoming.length === 0 ? (
               <div className="text-center py-16 px-4">
                 <CheckCircle2 className="h-10 w-10 text-success/40 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground">Tudo em dia! Nenhuma conta pendente.</p>
+                <p className="text-sm text-muted-foreground">Nenhuma conta em aberto para os filtros selecionados.</p>
               </div>
             ) : (
               <ul className="divide-y divide-border">
@@ -1447,11 +1437,14 @@ export default function FinancePage() {
                         </p>
                       </div>
                       <div className="text-right shrink-0">
+                        <p className="text-[11px] text-muted-foreground">Original {formatBRL(Number(tx.valor_original ?? tx.amount))}</p>
+                        <p className="text-[11px] text-muted-foreground">{isIncome ? 'Recebido' : 'Pago'} {formatBRL(getPaidValue(tx).toNumber())}</p>
+                        <p className="text-[10px] text-muted-foreground mt-1">Saldo restante</p>
                         <p className={`text-sm font-bold ${isIncome ? 'text-success' : 'text-destructive'}`}>
                           {isIncome ? '+' : '−'} {formatBRL(getOpenValue(tx).toNumber())}
                         </p>
                         <Badge variant="outline" className={`text-[9px] mt-0.5 ${isIncome ? 'text-success border-success/30' : 'text-destructive border-destructive/30'}`}>
-                          {isIncome ? 'Receber' : 'Pagar'}
+                          {tx.status === 'parcial' ? 'Parcial · ' : ''}{isOverdue ? 'Em atraso · ' : ''}{isIncome ? 'Receber' : 'Pagar'}
                         </Badge>
                       </div>
                       <Button
@@ -1668,7 +1661,7 @@ export default function FinancePage() {
   }
 
   const tabs: { id: Section; label: string; icon: typeof Plus; hint: string }[] = [
-    { id: 'home', label: 'Visão Geral', icon: Wallet, hint: 'Resumo do caixa, entradas, saídas e alertas' },
+    { id: 'home', label: 'Visão Geral', icon: Wallet, hint: 'Resultado do DRE, movimentações pagas e contas em aberto' },
     { id: 'fluxo', label: 'Fluxo de Caixa', icon: TrendingUp, hint: 'Saldo previsto para os próximos meses' },
     { id: 'obras', label: 'Lucro por Obra', icon: FileBarChart, hint: 'Contrato, recebido, custo real e lucro de cada obra' },
     { id: 'dre', label: 'DRE', icon: BarChart3, hint: 'Resultado da empresa no período' },
@@ -1676,15 +1669,13 @@ export default function FinancePage() {
     { id: 'lancamentos', label: 'Lançamentos', icon: Receipt, hint: 'Todas as entradas e saídas' },
     { id: 'despesas', label: 'Despesas', icon: PieChartIcon, hint: 'Para onde vai o dinheiro' },
     { id: 'contas', label: 'Bancos', icon: Building2, hint: 'Saldo por conta e transferências' },
-    { id: 'marcos', label: 'Parcelas de Obra', icon: Milestone, hint: 'Parcelas ligadas às etapas de produção' },
     { id: 'colaboradores', label: 'Colaboradores', icon: Users, hint: 'Horas e diárias a pagar' },
-    { id: 'relatorio', label: 'Por Cliente', icon: FileBarChart, hint: 'Lucro por cliente' },
   ];
   const tourSteps: TourStep[] = [
     { target: 'fin-tabs', title: 'Navegue pelas áreas', text: 'Cada aba é uma parte do financeiro. Tudo se atualiza sozinho quando algo muda no sistema.' },
-    { target: 'fin-period', title: 'Escolha o período', text: 'Selecione o mês/ano ou um intervalo. Os números das abas seguem esse período.' },
+    { target: 'fin-period', title: 'Escolha o período', text: 'Selecione mês, ano ou intervalo para o DRE e os lançamentos. Contas em aberto reúnem todos os vencimentos; obras mostram contratos completos e o fluxo é uma previsão.' },
     { target: 'fin-new', title: 'Lance entradas e saídas', text: 'Use "Novo Lançamento" para registrar receitas, despesas, fixas e parceladas.' },
-    { target: 'fin-tab-home', title: 'Visão Geral', text: 'Saldo real disponível, o que entrou, o que saiu e alertas de vencidos.', onEnter: () => setActiveSection('home') },
+    { target: 'fin-tab-home', title: 'Visão Geral', text: 'Resultado igual ao DRE, valores efetivamente recebidos e pagos e contas em aberto. Resultado não é saldo bancário.', onEnter: () => setActiveSection('home') },
     { target: 'fin-tab-fluxo', title: 'Fluxo de Caixa', text: 'Mostra como seu saldo vai ficar nos próximos meses e avisa se ficar negativo.', onEnter: () => setActiveSection('fluxo') },
     { target: 'fin-tab-obras', title: 'Lucro por Obra', text: 'Veja quanto cada obra fechada rendeu de verdade, quanto já recebeu e quanto falta.', onEnter: () => setActiveSection('obras') },
     { target: 'fin-tab-vencer', title: 'Dar baixa em contas', text: 'Em "A Receber / Pagar" marque como pago ou registre um pagamento parcial.', onEnter: () => setActiveSection('vencer') },
@@ -1700,7 +1691,7 @@ export default function FinancePage() {
           <div>
             <h1 className="text-2xl font-bold font-display">Financeiro</h1>
             <p className="text-muted-foreground text-sm mt-1">{tabs.find(t => t.id === activeSection)?.hint}</p>
-            <p className="text-xs text-muted-foreground mt-1">Período analisado: <span className="capitalize">{periodLabel}</span> · atualizado em tempo real</p>
+            <p className="text-xs text-muted-foreground mt-1">DRE e lançamentos: <span className="capitalize">{periodLabel}</span> · contas e contratos têm filtros próprios</p>
           </div>
           <Button data-tour="fin-help" variant="outline" size="sm" className="ml-auto lg:ml-2" onClick={tour.start}>
             <HelpCircle className="h-4 w-4 mr-1" /> Como usar
@@ -1780,27 +1771,22 @@ export default function FinancePage() {
         </div>
       </div>
 
-      {/* Mobile/tablet: abas horizontais */}
-      <div data-tour="fin-tabs" className="lg:hidden sticky top-0 z-20 -mx-4 px-4 py-2 bg-background/90 backdrop-blur border-b border-border/60">
-        <div className="flex gap-1 overflow-x-auto no-scrollbar">
-          {tabs.map((t) => {
-            const active = activeSection === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setActiveSection(t.id)}
-                className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition-colors ${active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              >
-                <t.icon className="h-4 w-4" />{t.label}
-              </button>
-            );
-          })}
+      <div data-tour="fin-tabs" className="lg:hidden sticky top-0 z-20 py-3 bg-background/95 backdrop-blur border-b border-border/60 space-y-2">
+        <Label htmlFor="finance-area">Área do Financeiro</Label>
+        <Select value={activeSection === 'recebidos' ? 'lancamentos' : activeSection} onValueChange={(value: Section) => setActiveSection(value)}>
+          <SelectTrigger id="finance-area" className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{tabs.map(t => <SelectItem key={t.id} value={t.id}>{t.label}</SelectItem>)}</SelectContent>
+        </Select>
+        <div className="grid grid-cols-3 gap-2">
+          {tabs.filter(t => ['home', 'vencer', 'obras'].includes(t.id)).map(t => (
+            <Button key={t.id} variant={activeSection === t.id ? 'default' : 'outline'} className="h-auto min-h-11 text-xs whitespace-normal" onClick={() => setActiveSection(t.id)}>{t.label}</Button>
+          ))}
         </div>
       </div>
 
       <div className={`lg:flex lg:gap-5 lg:items-start ${finSide === 'right' ? 'lg:flex-row-reverse' : ''}`}>
         {/* Desktop: cards laterais */}
-        <aside className="hidden lg:block w-60 shrink-0 sticky top-0 space-y-1.5">
+        <aside className="hidden lg:block w-52 xl:w-60 shrink-0 sticky top-0 space-y-1.5">
           <div className="flex items-center justify-between px-1 pb-1">
             <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">Áreas</span>
             <button
@@ -1840,7 +1826,7 @@ export default function FinancePage() {
               <AlertTriangle className="h-5 w-5 text-destructive shrink-0" />
               <div className="flex-1">
                 <p className="text-sm font-semibold text-destructive">{overdueItems.length} conta(s) vencida(s)!</p>
-                <p className="text-xs text-muted-foreground">Total: {formatBRL(overdueItems.reduce((s, t) => s + Number(t.amount), 0))}</p>
+                <p className="text-xs text-muted-foreground">Saldo restante: {formatBRL(globalPending.overdueAmount)}</p>
               </div>
             </CardContent>
           </Card>

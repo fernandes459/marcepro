@@ -22,7 +22,7 @@ export default function CashFlowForecast({ transactions, startingBalance }: Prop
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">Como o seu saldo vai ficar, somando o que vai entrar e sair nos próximos meses.</p>
+        <p className="text-sm text-muted-foreground">Previsão, não resultado do DRE: saldo bancário atual mais recebimentos e pagamentos em aberto nos próximos meses.</p>
         <div className="flex gap-1">
           {[3, 6, 12].map((m) => (
             <Button key={m} size="sm" variant={months === m ? 'default' : 'outline'} onClick={() => setMonths(m)}>{m} meses</Button>
@@ -41,10 +41,10 @@ export default function CashFlowForecast({ transactions, startingBalance }: Prop
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
-          { l: 'Saldo hoje', v: startingBalance, i: Wallet, c: 'text-primary' },
+          { l: 'Saldo bancário hoje', v: startingBalance, i: Wallet, c: 'text-primary' },
           { l: 'Vai entrar', v: totalIn, i: TrendingUp, c: 'text-success' },
           { l: 'Vai sair', v: totalOut, i: TrendingDown, c: 'text-destructive' },
-          { l: `Saldo em ${rows[rows.length - 1]?.label ?? ''}`, v: rows[rows.length - 1]?.saldoFinal ?? 0, i: Wallet, c: (rows[rows.length - 1]?.saldoFinal ?? 0) >= 0 ? 'text-success' : 'text-destructive' },
+          { l: `Previsão em ${rows[rows.length - 1]?.label ?? ''}`, v: rows[rows.length - 1]?.saldoFinal ?? 0, i: Wallet, c: (rows[rows.length - 1]?.saldoFinal ?? 0) >= 0 ? 'text-success' : 'text-destructive' },
         ].map((k) => (
           <Card key={k.l}><CardContent className="p-4">
             <div className="flex items-center gap-2 text-xs text-muted-foreground"><k.i className="h-4 w-4" />{k.l}</div>

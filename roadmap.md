@@ -20,3 +20,9 @@ Limites: análises antigas que nunca foram gravadas não podem ser recuperadas; 
 
 # Fase 5 — Dados extras do cliente
 - [x] Adicionar WhatsApp, região, origem, observações e opção de arquivar/reativar no cadastro de clientes, com filtros e exportação Excel.
+
+# Financeiro — Navegação e clareza
+- [x] Reunir parcelas de obra em A Receber / Pagar e análise por cliente em Lucro por Obra.
+- [x] Simplificar indicadores, distinguir DRE de caixa e mostrar valores originais, pagos e restantes.
+- [x] Adicionar filtros de contas e acesso compacto a todas as áreas, preservando pagamentos.
+- [ ] Conferir navegação autenticada e testes financeiros sem modificar registros.
