@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
+import { useSearchParams } from 'react-router-dom';
 import {
   DollarSign, TrendingUp, TrendingDown, ArrowUpRight, ArrowDownRight,
   Plus, Search, Trash2, Building2, ArrowRightLeft, AlertTriangle, FileBarChart,
@@ -13,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Legend,
   PieChart, Pie, Cell,
@@ -99,9 +101,11 @@ const EXPENSE_COLORS = ['hsl(28, 85%, 56%)', 'hsl(0, 72%, 51%)', 'hsl(38, 92%, 5
 const containerVariants = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.06 } } };
 const itemVariants = { hidden: { opacity: 0, y: 12 }, visible: { opacity: 1, y: 0 } };
 
-type Section = 'home' | 'fluxo' | 'obras' | 'lancamentos' | 'dre' | 'despesas' | 'vencer' | 'recebidos' | 'relatorio' | 'contas' | 'marcos' | 'recebimentos' | 'colaboradores';
+type Section = 'home' | 'fluxo' | 'obras' | 'lancamentos' | 'dre' | 'despesas' | 'vencer' | 'recebidos' | 'relatorio' | 'contas' | 'marcos' | 'colaboradores';
 
 export default function FinancePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const accountsView = searchParams.get('contasView') === 'historico' ? 'historico' : 'aberto';
   const tour = useFinanceTour();
   const { user } = useAuth();
   const { company } = useCurrentCompany();
@@ -589,7 +593,6 @@ export default function FinancePage() {
     { id: 'relatorio' as Section, title: 'Relatório', icon: FileBarChart, value: String(clientProfitData.length), sub: 'clientes', color: 'text-info' },
     { id: 'contas' as Section, title: 'Contas', icon: Building2, value: formatBRL(totalBankBalance), sub: `${bankAccounts.length} conta(s)`, color: 'text-primary' },
     { id: 'marcos' as Section, title: 'Marcos', icon: Milestone, value: '—', sub: 'recebimentos', color: 'text-accent' },
-    { id: 'recebimentos' as Section, title: 'Recebimentos', icon: Receipt, value: '—', sub: 'por orçamento', color: 'text-success' },
     { id: 'colaboradores' as Section, title: 'Colaboradores', icon: Users, value: formatBRL(pendingWorkLogsTotal), sub: 'horas a pagar', color: 'text-info' },
   ];
   function renderSection() {
@@ -597,14 +600,29 @@ export default function FinancePage() {
       case 'lancamentos': return renderLancamentos();
       case 'dre': return renderDRE();
       case 'despesas': return renderDespesas();
-      case 'vencer': return renderAVencer();
+      case 'vencer': return (
+        <Tabs value={accountsView} onValueChange={(value) => setSearchParams(previous => {
+          const next = new URLSearchParams(previous);
+          next.set('contasView', value);
+          return next;
+        })} className="space-y-4">
+          <TabsList className="grid h-auto w-full grid-cols-2 sm:w-auto sm:inline-flex" aria-label="Contas e recebimentos">
+            <TabsTrigger value="aberto" className="whitespace-normal">Contas em aberto</TabsTrigger>
+            <TabsTrigger value="historico" className="whitespace-normal">Histórico e recibos</TabsTrigger>
+          </TabsList>
+          <TabsContent value="aberto">{renderAVencer()}</TabsContent>
+          <TabsContent value="historico" className="space-y-4">
+            <p className="text-sm text-muted-foreground">Consulte os pagamentos por orçamento e gere os recibos para seus clientes. Este histórico reúne todos os períodos.</p>
+            <BudgetReceiptsHistory />
+          </TabsContent>
+        </Tabs>
+      );
       case 'recebidos': return renderRecebidos();
       case 'relatorio': return renderRelatorio();
       case 'contas': return renderContas();
       case 'marcos': return <MilestoneReceivables />;
       case 'fluxo': return <CashFlowForecast transactions={transactions as any} startingBalance={totalBankBalance} />;
       case 'obras': return <ProjectProfitability />;
-      case 'recebimentos': return <BudgetReceiptsHistory />;
       case 'colaboradores':
         return (
           <CollaboratorTab
@@ -633,7 +651,6 @@ export default function FinancePage() {
       { id: 'despesas', label: 'Despesas', icon: PieChartIcon, onClick: () => setActiveSection('despesas') },
       { id: 'relatorio', label: 'Relatório', icon: FileBarChart, onClick: () => setActiveSection('relatorio') },
       { id: 'marcos', label: 'Marcos', icon: Milestone, onClick: () => setActiveSection('marcos') },
-      { id: 'recebimentos', label: 'Recebimentos', icon: Receipt, onClick: () => setActiveSection('recebimentos') },
       { id: 'colaboradores', label: 'Colaboradores', icon: Users, onClick: () => setActiveSection('colaboradores') },
       { id: 'lancamentos', label: 'Histórico', icon: Receipt, onClick: () => setActiveSection('lancamentos') },
     ];
@@ -1655,9 +1672,8 @@ export default function FinancePage() {
     { id: 'fluxo', label: 'Fluxo de Caixa', icon: TrendingUp, hint: 'Saldo previsto para os próximos meses' },
     { id: 'obras', label: 'Lucro por Obra', icon: FileBarChart, hint: 'Contrato, recebido, custo real e lucro de cada obra' },
     { id: 'dre', label: 'DRE', icon: BarChart3, hint: 'Resultado da empresa no período' },
-    { id: 'vencer', label: 'A Receber / Pagar', icon: Clock, hint: 'Contas em aberto e vencidas' },
+    { id: 'vencer', label: 'A Receber / Pagar', icon: Clock, hint: 'Contas em aberto, histórico e recibos' },
     { id: 'lancamentos', label: 'Lançamentos', icon: Receipt, hint: 'Todas as entradas e saídas' },
-    { id: 'recebimentos', label: 'Recebimentos', icon: CheckCircle2, hint: 'Histórico de recebimentos por orçamento e recibos' },
     { id: 'despesas', label: 'Despesas', icon: PieChartIcon, hint: 'Para onde vai o dinheiro' },
     { id: 'contas', label: 'Bancos', icon: Building2, hint: 'Saldo por conta e transferências' },
     { id: 'marcos', label: 'Parcelas de Obra', icon: Milestone, hint: 'Parcelas ligadas às etapas de produção' },
@@ -1672,7 +1688,7 @@ export default function FinancePage() {
     { target: 'fin-tab-fluxo', title: 'Fluxo de Caixa', text: 'Mostra como seu saldo vai ficar nos próximos meses e avisa se ficar negativo.', onEnter: () => setActiveSection('fluxo') },
     { target: 'fin-tab-obras', title: 'Lucro por Obra', text: 'Veja quanto cada obra fechada rendeu de verdade, quanto já recebeu e quanto falta.', onEnter: () => setActiveSection('obras') },
     { target: 'fin-tab-vencer', title: 'Dar baixa em contas', text: 'Em "A Receber / Pagar" marque como pago ou registre um pagamento parcial.', onEnter: () => setActiveSection('vencer') },
-    { target: 'fin-tab-recebimentos', title: 'Recibos', text: 'Em "Recebimentos" você vê cada parcela recebida e imprime o recibo para o cliente.', onEnter: () => setActiveSection('recebimentos') },
+    { target: 'fin-tab-vencer', title: 'Histórico e recibos', text: 'Dentro de "A Receber / Pagar", escolha "Histórico e recibos" para consultar pagamentos por orçamento e imprimir o recibo para o cliente.', onEnter: () => setActiveSection('vencer') },
     { target: 'fin-help', title: 'Rever este guia', text: 'Clique em "Como usar" sempre que quiser ver este passo a passo de novo.', onEnter: () => setActiveSection('home') },
   ];
 
