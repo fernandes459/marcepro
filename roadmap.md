@@ -25,4 +25,4 @@ Limites: análises antigas que nunca foram gravadas não podem ser recuperadas; 
 - [x] Reunir parcelas de obra em A Receber / Pagar e análise por cliente em Lucro por Obra.
 - [x] Simplificar indicadores, distinguir DRE de caixa e mostrar valores originais, pagos e restantes.
 - [x] Adicionar filtros de contas e acesso compacto a todas as áreas, preservando pagamentos.
-- [ ] Conferir navegação autenticada e testes financeiros sem modificar registros.
+- [x] Conferir navegação autenticada grande/compacta, filtros, abas reunidas e atalhos; 35 testes passaram sem modificar registros.

@@ -71,3 +71,19 @@ describe('finance-calc — pagamentos parciais e saldos reais', () => {
     ).toBe(0);
   });
 });
+
+describe('resumo das contas em aberto', () => {
+  it('mostra apenas saldo restante a pagar e recebido parcial separadamente', () => {
+    const result = summarizeFinance([
+      { type: 'expense', amount: 1000, status: 'parcial', valor_recebido: 250, saldo_aberto: 750, due_date: '2026-12-01' },
+      { type: 'income', amount: 2000, status: 'parcial', valor_recebido: 500, saldo_aberto: 1500 },
+      { type: 'expense', amount: 300, status: 'paid' },
+      { type: 'income', amount: 9000, status: 'cancelled' },
+    ], '2026-12-14');
+    expect(result.payable).toBe(750);
+    expect(result.receivable).toBe(1500);
+    expect(result.expense).toBe(550);
+    expect(result.income).toBe(500);
+    expect(result.overdueAmount).toBe(750);
+  });
+});

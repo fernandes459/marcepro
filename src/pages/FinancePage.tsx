@@ -147,6 +147,11 @@ export default function FinancePage() {
     else { next.set('area', section); }
     return next;
   });
+  const openMovements = (type: string) => setSearchParams(previous => {
+    const next = new URLSearchParams(previous);
+    next.set('area', 'lancamentos'); next.set('tipo', type); next.set('movimento', 'pago'); next.delete('banco');
+    return next;
+  });
   const openAccounts = (type = 'all', status = 'all') => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
     next.set('area', 'vencer'); next.set('contasView', 'aberto');
@@ -154,7 +159,10 @@ export default function FinancePage() {
     next.delete('contasBusca');
     return next;
   });
-  const [filterType, setFilterType] = useState<string>('all');
+  const filterType = searchParams.get('tipo') || 'all';
+  const setFilterType = (value: string) => updateView('tipo', value);
+  const movement = searchParams.get('movimento') === 'pago';
+  const bankFilter = searchParams.get('banco') || 'all';
   const [filterClient, setFilterClient] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [periodMode, setPeriodMode] = useState<PeriodFilterMode>('month');
@@ -509,10 +517,12 @@ export default function FinancePage() {
     return periodTransactions.filter(t => {
       if (filterType !== 'all' && t.type !== filterType) return false;
       if (filterClient !== 'all' && t.client_id !== filterClient) return false;
+      if (movement && getPaidValue(t).isZero()) return false;
+      if (bankFilter !== 'all' && t.bank_account_id !== bankFilter) return false;
       if (search && !t.description.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [periodTransactions, filterType, filterClient, search]);
+  }, [periodTransactions, filterType, filterClient, search, movement, bankFilter]);
 
   const chartData = useMemo(() => {
     const months: Record<string, { month: string; entrada: number; saida: number }> = {};
@@ -632,7 +642,7 @@ export default function FinancePage() {
           </TabsContent>
         </Tabs>
       );
-      case 'recebidos': return renderRecebidos();
+      case 'recebidos': return renderLancamentos();
       case 'relatorio': return renderRelatorio();
       case 'contas': return renderContas();
       case 'marcos': return <MilestoneReceivables />;
@@ -667,7 +677,7 @@ export default function FinancePage() {
       { id: 'new', label: 'Lançar', icon: Plus, onClick: () => setDialogOpen(true) },
       { id: 'contas', label: 'Contas', icon: Building2, onClick: () => setActiveSection('contas') },
       { id: 'vencer', label: 'Receber / Pagar', icon: Clock, onClick: () => openAccounts() },
-      { id: 'recebidos', label: 'Recebidos', icon: CheckCircle2, onClick: () => setActiveSection('recebidos') },
+      
       { id: 'dre', label: 'DRE', icon: BarChart3, onClick: () => setActiveSection('dre') },
       { id: 'despesas', label: 'Despesas', icon: PieChartIcon, onClick: () => setActiveSection('despesas') },
       { id: 'obras', label: 'Lucro por Obra', icon: FileBarChart, onClick: () => setActiveSection('obras') },
@@ -779,8 +789,8 @@ export default function FinancePage() {
         <motion.div variants={itemVariants}>
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             {[
-              { title: 'Recebido no período', value: summary.income, hint: 'Somente valores pagos, incluindo parciais', color: 'text-success', action: () => { setFilterType('income'); setActiveSection('recebidos'); } },
-              { title: 'Pago no período', value: summary.expense, hint: 'Somente saídas pagas, incluindo parciais', color: 'text-destructive', action: () => { setFilterType('expense'); setActiveSection('lancamentos'); } },
+              { title: 'Recebido no período', value: summary.income, hint: 'Somente valores pagos, incluindo parciais', color: 'text-success', action: () => openMovements('income') },
+              { title: 'Pago no período', value: summary.expense, hint: 'Somente saídas pagas, incluindo parciais', color: 'text-destructive', action: () => openMovements('expense') },
               { title: 'A receber em aberto', value: pendingReceivable, hint: 'Saldo restante · todos os períodos', color: 'text-success', action: () => openAccounts('income') },
               { title: 'A pagar em aberto', value: pendingPayable, hint: 'Saldo restante · equipe não lançada fica em Colaboradores', color: 'text-destructive', action: () => openAccounts('expense') },
             ].map(item => (
@@ -971,7 +981,7 @@ export default function FinancePage() {
                         </div>
                         <div className="text-right shrink-0">
                           <p className={`text-sm font-bold tabular-nums ${isIncome ? 'text-success' : 'text-destructive'}`}>
-                            {isIncome ? '+' : '−'} {formatBRL(Number(tx.amount))}
+                            {isIncome ? '+' : '−'} {formatBRL(movement ? getPaidValue(tx).toNumber() : Number(tx.amount))}
                           </p>
                           <span className={`inline-flex rounded-full px-1.5 py-0.5 text-[9px] font-semibold mt-0.5 ${statusConfig[tx.status]?.className ?? ''}`}>
                             {statusConfig[tx.status]?.label ?? tx.status}
@@ -1034,7 +1044,7 @@ export default function FinancePage() {
       <Card className="border-0 shadow-sm">
         <CardHeader className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between pb-4">
           <div>
-            <CardTitle className="text-base font-display">Todos os Lançamentos</CardTitle>
+            <CardTitle className="text-base font-display">{movement ? 'Movimentações pagas' : 'Todos os Lançamentos'}</CardTitle>
             <p className="text-xs text-muted-foreground mt-1">{filtered.length} {filtered.length === 1 ? 'registro' : 'registros'}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1042,6 +1052,14 @@ export default function FinancePage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input className="pl-9 w-44 h-9 rounded-full bg-muted/40 border-0 focus-visible:ring-1" placeholder="Buscar..." value={search} onChange={e => setSearch(e.target.value)} />
             </div>
+            <Select value={movement ? 'pago' : 'all'} onValueChange={value => updateView('movimento', value)}>
+              <SelectTrigger aria-label="Situação do lançamento" className="w-44 h-9"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todas as situações</SelectItem><SelectItem value="pago">Com valor pago</SelectItem></SelectContent>
+            </Select>
+            <Select value={bankFilter} onValueChange={value => updateView('banco', value)}>
+              <SelectTrigger aria-label="Conta bancária" className="w-44 h-9"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Todos os bancos</SelectItem>{bankAccounts.map(acc => <SelectItem key={acc.id} value={acc.id}>{acc.name}</SelectItem>)}</SelectContent>
+            </Select>
             <Select value={filterType} onValueChange={setFilterType}>
               <SelectTrigger className="w-32 h-9 rounded-full bg-muted/40 border-0"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -1071,7 +1089,7 @@ export default function FinancePage() {
                 const clientName = tx.client_id ? clients.find(c => c.id === tx.client_id)?.name : null;
                 const isIncome = tx.type === 'income';
                 return (
-                  <li key={tx.id} className="group flex items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-accent/40 transition-colors">
+                  <li key={tx.id} className="group flex flex-wrap sm:flex-nowrap items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-accent/40 transition-colors">
                     <div className={`h-11 w-11 rounded-full flex items-center justify-center shrink-0 ${
                       isIncome ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'
                     }`}>
@@ -1089,7 +1107,7 @@ export default function FinancePage() {
                     </div>
                     <div className="text-right shrink-0">
                       <p className={`text-sm font-bold ${isIncome ? 'text-success' : 'text-destructive'}`}>
-                        {isIncome ? '+' : '−'} {formatBRL(Number(tx.amount))}
+                        {isIncome ? '+' : '−'} {formatBRL(movement ? getPaidValue(tx).toNumber() : Number(tx.amount))}
                       </p>
                       <span className={`inline-flex rounded-full px-2 py-0.5 text-[9px] font-semibold mt-0.5 ${statusConfig[tx.status]?.className ?? ''}`}>
                         {statusConfig[tx.status]?.label ?? tx.status}
@@ -1467,72 +1485,11 @@ export default function FinancePage() {
     );
   }
 
-  function renderRecebidos() {
-    const paid = transactions
-      .filter(t => t.type === 'income' && t.status === 'paid')
-      .sort((a, b) => (b.paid_date || b.date).localeCompare(a.paid_date || a.date));
-    const periodPaid = paid.filter(t => isDateWithinRange(t.paid_date || t.date, period.start, period.end));
-    const periodTotal = periodPaid.reduce((s, t) => s + Number(t.amount), 0);
-
-    return (
-      <div className="space-y-4">
-        <Card className="border-0 shadow-sm bg-gradient-to-br from-success/10 via-success/5 to-transparent">
-          <CardContent className="p-6 flex items-center justify-between">
-            <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold">Total recebido no período</p>
-              <p className="text-3xl font-bold font-display text-success mt-1">{formatBRL(periodTotal)}</p>
-              <p className="text-xs text-muted-foreground mt-1">{periodPaid.length} {periodPaid.length === 1 ? 'recebimento' : 'recebimentos'}</p>
-            </div>
-            <div className="h-14 w-14 rounded-2xl bg-success/15 flex items-center justify-center">
-              <CheckCircle2 className="h-7 w-7 text-success" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-display">Histórico de recebimentos</CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            {paid.length === 0 ? (
-              <div className="text-center py-16 px-4">
-                <CheckCircle2 className="h-10 w-10 text-muted-foreground/40 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground">Nenhum recebimento registrado ainda.</p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-border">
-                {paid.map(tx => {
-                  const clientName = tx.client_id ? clients.find(c => c.id === tx.client_id)?.name : null;
-                  const dateStr = tx.paid_date || tx.date;
-                  return (
-                    <li key={tx.id} className="flex items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-accent/40 transition-colors">
-                      <div className="h-11 w-11 rounded-full bg-success/10 text-success flex items-center justify-center shrink-0">
-                        <CheckCircle2 className="h-5 w-5" />
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium truncate">{tx.description}</p>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {clientName ? `${clientName} • ` : ''}
-                          Recebido em {new Date(dateStr + 'T12:00:00').toLocaleDateString('pt-BR')}
-                          {tx.payment_method ? ` • ${tx.payment_method}` : ''}
-                        </p>
-                      </div>
-                      <p className="text-sm font-bold text-success shrink-0">+ {formatBRL(Number(tx.amount))}</p>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-
   function renderRelatorio() {
     return (
       <Card>
-        <CardHeader><CardTitle className="text-base font-display flex items-center gap-2"><FileBarChart className="h-5 w-5" /> Relatório de Lucro por Cliente</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base font-display flex items-center gap-2"><FileBarChart className="h-5 w-5" /> Relatório de Lucro por Cliente</CardTitle>
+          <p className="text-xs text-muted-foreground">Lançamentos vinculados a clientes no período selecionado. Custos sem vínculo não entram nesta análise.</p></CardHeader>
         <CardContent>
           {clientProfitData.length === 0 ? (
             <p className="text-sm text-muted-foreground text-center py-8">Nenhum lançamento vinculado a clientes ainda.</p>
@@ -1637,6 +1594,9 @@ export default function FinancePage() {
                     </div>
                   );
                 })()}
+                <Button size="sm" variant="outline" className="w-full" onClick={() => setSearchParams(previous => {
+                  const next = new URLSearchParams(previous); next.set('area', 'lancamentos'); next.set('banco', acc.id); next.set('tipo', 'all'); next.set('movimento', 'pago'); return next;
+                })}>Ver movimentações desta conta</Button>
                 <div className="flex gap-2 pt-2 border-t border-border">
                   <Button disabled={!canEdit} size="sm" variant="outline" className="flex-1 h-8 text-xs" onClick={() => openEditBank(acc)}>
                     <Pencil className="h-3.5 w-3.5 mr-1.5" /> Editar
