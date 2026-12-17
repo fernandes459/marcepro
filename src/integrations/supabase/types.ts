@@ -1521,6 +1521,67 @@ export type Database = {
           },
         ]
       }
+      project_documents: {
+        Row: {
+          budget_id: string | null
+          category: string
+          client_id: string | null
+          company_id: string | null
+          created_at: string
+          id: string
+          mime_type: string
+          name: string
+          notes: string | null
+          size_bytes: number
+          storage_path: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          budget_id?: string | null
+          category?: string
+          client_id?: string | null
+          company_id?: string | null
+          created_at?: string
+          id?: string
+          mime_type: string
+          name: string
+          notes?: string | null
+          size_bytes: number
+          storage_path: string
+          user_id: string
+        }
+        Update: {
+          budget_id?: string | null
+          category?: string
+          client_id?: string | null
+          company_id?: string | null
+          created_at?: string
+          id?: string
+          mime_type?: string
+          name?: string
+          notes?: string | null
+          size_bytes?: number
+          storage_path?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_documents_budget_id_fkey"
+            columns: ["budget_id"]
+            isOneToOne: false
+            referencedRelation: "budgets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_documents_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_rooms: {
         Row: {
           budget_id: string

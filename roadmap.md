@@ -21,6 +21,11 @@ Limites: análises antigas que nunca foram gravadas não podem ser recuperadas; 
 # Fase 5 — Dados extras do cliente
 - [x] Adicionar WhatsApp, região, origem, observações e opção de arquivar/reativar no cadastro de clientes, com filtros e exportação Excel.
 
+# Fase 6 — Documentos e fotos
+- [ ] Criar armazenamento privado e registros vinculados ao cliente e/ou à obra, com categorias e controle de acesso por empresa.
+- [ ] Permitir enviar, visualizar, baixar e excluir arquivos, com busca e filtros por tipo.
+- [ ] Integrar a biblioteca às telas de Clientes e Orçamentos e validar o fluxo no navegador.
+
 # Financeiro — Navegação e clareza
 - [x] Reunir parcelas de obra em A Receber / Pagar e análise por cliente em Lucro por Obra.
 - [x] Simplificar indicadores, distinguir DRE de caixa e mostrar valores originais, pagos e restantes.
